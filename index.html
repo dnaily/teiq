@@ -1,0 +1,2609 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Enchanted Informatics Quest</title>
+  <link rel="icon" type="image/x-icon" href="icon.png">
+
+  <!--
+  =============================================================================
+  PANDUAN INTEGRASI GOOGLE SPREADSHEET (GOOGLE APPS SCRIPT)
+  =============================================================================
+  1. Buka Google Spreadsheet baru, beri nama sheet pertama: "Hasil"
+  2. Buat header di baris 1 (kolom A sampai I):
+     Waktu | Nama Lengkap | Kelas | Keterangan | Quest 1 | Quest 2 | Quest 3 | Nilai Akhir | Status
+  3. Klik menu: Ekstensi (Extensions) -> Apps Script.
+  4. Hapus kode default, lalu tempel kode di bawah ini:
+
+     function doPost(e) {
+       try {
+         var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Hasil") || SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+         var data = JSON.parse(e.postData.contents);
+         sheet.appendRow([
+           new Date(),
+           data.nama || "",
+           data.kelas || "",
+           data.keterangan || "",
+           data.q1 || 0,
+           data.q2 || 0,
+           data.q3 || 0,
+           data.nilaiAkhir || 0,
+           data.status || ""
+         ]);
+         return ContentService.createTextOutput(JSON.stringify({ status: "success" }))
+           .setMimeType(ContentService.MimeType.JSON);
+       } catch (err) {
+         return ContentService.createTextOutput(JSON.stringify({ status: "error", message: err.toString() }))
+           .setMimeType(ContentService.MimeType.JSON);
+       }
+     }
+
+  5. Klik "Terapkan" (Deploy) -> "Deployment baru" -> Jenis: "Aplikasi web" (Web app).
+     - Jalankan sebagai: Saya (Me)
+     - Yang memiliki akses: Siapa saja (Anyone)
+  6. Salin URL Web App yang muncul, lalu tempel ke variabel GOOGLE_SCRIPT_URL
+     di bagian <script> file ini.
+  =============================================================================
+  -->
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <!-- Google Fonts: Cinzel (Fantasy Title) & Plus Jakarta Sans (Clean UI) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --gold-light: #fde68a;
+      --gold-main: #f59e0b;
+      --gold-dark: #b45309;
+      --navy-deep: #070b1a;
+      --navy-panel: rgba(15, 23, 48, 0.92);
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    input, textarea, select {
+      user-select: text;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #111936 0%, #050814 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      color: #f8fafc;
+    }
+
+    .font-fantasy {
+      font-family: 'Cinzel', serif;
+    }
+
+    /* Kontainer Utama 16:9 Full Viewport */
+    #game-viewport {
+      width: min(100vw, calc(100vh * 16 / 9));
+      height: min(100vh, calc(100vw * 9 / 16));
+      position: relative;
+      overflow: hidden;
+      background: radial-gradient(ellipse at top, #1e2959 0%, #0b1026 60%, #050816 100%);
+      box-shadow: 0 0 60px rgba(56, 189, 248, 0.2), 0 0 120px rgba(0, 0, 0, 0.85);
+      container-type: inline-size;
+    }
+
+    /* Background GIF / JPG Map */
+    #map-bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    /* Fallback bintang jika bg.gif belum terpasang */
+    .fallback-stars {
+      position: absolute;
+      inset: 0;
+      background-image:
+        radial-gradient(2px 2px at 15% 20%, #fff, transparent),
+        radial-gradient(2px 2px at 40% 15%, #fde68a, transparent),
+        radial-gradient(1.5px 1.5px at 70% 25%, #93c5fd, transparent),
+        radial-gradient(2px 2px at 85% 18%, #fff, transparent),
+        radial-gradient(2px 2px at 25% 80%, #fde68a, transparent),
+        radial-gradient(1.5px 1.5px at 60% 75%, #fff, transparent);
+      opacity: 0.7;
+      z-index: 0;
+    }
+
+    /* Shape Stage yang Bisa Diklik pada Peta */
+    .stage-node {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      border-radius: 50% / 44%;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      border: 3px solid transparent;
+      background: transparent;
+      padding: 0;
+    }
+
+    /* Status: Terkunci (Belum terbuka) */
+    .stage-node.locked {
+      cursor: not-allowed;
+      background: rgba(10, 15, 35, 0.48);
+      border-color: rgba(148, 163, 184, 0.35);
+      backdrop-filter: grayscale(0.75);
+    }
+
+    /* Status: Aktif (Bisa diklik sekarang) */
+    .stage-node.active {
+      cursor: pointer;
+      background: radial-gradient(ellipse at center, rgba(251, 191, 36, 0.22) 0%, rgba(245, 158, 11, 0.06) 70%);
+      border: 3px solid #fbbf24;
+      box-shadow: 0 0 18px rgba(251, 191, 36, 0.85), inset 0 0 14px rgba(254, 243, 199, 0.45);
+      animation: pulseGold 2s infinite ease-in-out;
+    }
+
+    .stage-node.active:hover {
+      transform: translate(-50%, -54%) scale(1.06);
+      background: radial-gradient(ellipse at center, rgba(251, 191, 36, 0.35) 0%, rgba(245, 158, 11, 0.14) 75%);
+      box-shadow: 0 0 28px rgba(253, 224, 71, 1), inset 0 0 20px rgba(255, 255, 255, 0.6);
+    }
+
+    /* Status: Selesai (Berubah warna & tidak bisa diklik lagi) */
+    .stage-node.completed {
+      cursor: default;
+      pointer-events: none;
+      background: radial-gradient(ellipse at center, rgba(16, 185, 129, 0.42) 0%, rgba(5, 150, 105, 0.28) 75%);
+      border: 3px solid #34d399;
+      box-shadow: 0 0 18px rgba(52, 211, 153, 0.7), inset 0 0 14px rgba(167, 243, 208, 0.4);
+    }
+
+    .stage-status-pill {
+      position: absolute;
+      bottom: -14%;
+      left: 50%;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      font-size: clamp(9px, 1.05cqw, 13px);
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      padding: 2px 10px;
+      border-radius: 999px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .stage-node.active .stage-status-pill {
+      background: linear-gradient(135deg, #fbbf24, #d97706);
+      color: #1e1b4b;
+      border: 1px solid #fef3c7;
+    }
+
+    .stage-node.completed .stage-status-pill {
+      background: linear-gradient(135deg, #10b981, #047857);
+      color: #ecfdf5;
+      border: 1px solid #6ee7b7;
+    }
+
+    .stage-node.locked .stage-status-pill {
+      background: rgba(30, 41, 59, 0.9);
+      color: #94a3b8;
+      border: 1px solid rgba(148, 163, 184, 0.4);
+    }
+
+    /* Label fallback jika bg.gif/bg.jpg tidak tersedia */
+    .fallback-label {
+      display: none;
+      text-align: center;
+      color: #fef3c7;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+      font-weight: 700;
+      font-size: clamp(10px, 1.2cqw, 15px);
+      padding: 4px 8px;
+      line-height: 1.2;
+    }
+    .no-bg .fallback-label {
+      display: block;
+    }
+    .no-bg .stage-node {
+      background-color: rgba(30, 41, 82, 0.85);
+    }
+    .no-bg .stage-node.completed {
+      background-color: rgba(6, 95, 70, 0.85);
+    }
+
+    @keyframes pulseGold {
+      0%, 100% {
+        box-shadow: 0 0 14px rgba(251, 191, 36, 0.75), inset 0 0 10px rgba(254, 243, 199, 0.35);
+      }
+      50% {
+        box-shadow: 0 0 28px rgba(253, 224, 71, 1), inset 0 0 18px rgba(254, 243, 199, 0.6);
+      }
+    }
+
+    /* Panel Modal Stage */
+    #stage-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      background: rgba(5, 8, 22, 0.84);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 2.2%;
+      animation: fadeIn 0.3s ease-out;
+    }
+
+    #stage-overlay.show {
+      display: flex;
+    }
+
+    .enchanted-card {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(160deg, rgba(19, 28, 58, 0.97) 0%, rgba(11, 17, 38, 0.98) 100%);
+      border: 2px solid rgba(251, 191, 36, 0.55);
+      border-radius: 20px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75), inset 0 0 24px rgba(251, 191, 36, 0.08);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Scrollbar elegan di dalam modal */
+    .custom-scroll::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.6);
+      border-radius: 99px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(251, 191, 36, 0.45);
+      border-radius: 99px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(251, 191, 36, 0.75);
+    }
+
+    /* Tombol bergaya Game RPG */
+    .btn-gold {
+      background: linear-gradient(180deg, #fcd34d 0%, #f59e0b 55%, #d97706 100%);
+      color: #1e1b4b;
+      font-weight: 800;
+      border: 1px solid #fef3c7;
+      box-shadow: 0 4px 0 #92400e, 0 8px 20px rgba(245, 158, 11, 0.35);
+      transition: all 0.15s ease;
+    }
+    .btn-gold:hover {
+      filter: brightness(1.07);
+      transform: translateY(-1px);
+    }
+    .btn-gold:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 #92400e;
+    }
+
+    .btn-indigo {
+      background: linear-gradient(180deg, #4f46e5 0%, #3730a3 100%);
+      color: #eef2ff;
+      font-weight: 700;
+      border: 1px solid rgba(165, 180, 252, 0.45);
+      box-shadow: 0 4px 0 #1e1b4b;
+      transition: all 0.15s ease;
+    }
+    .btn-indigo:hover {
+      filter: brightness(1.12);
+      transform: translateY(-1px);
+    }
+    .btn-indigo:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 #1e1b4b;
+    }
+
+    .btn-emerald {
+      background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+      color: #ecfdf5;
+      font-weight: 800;
+      border: 1px solid #6ee7b7;
+      box-shadow: 0 4px 0 #065f46;
+      transition: all 0.15s ease;
+    }
+    .btn-emerald:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+
+    /* Drag & Drop styles */
+    .draggable-chip {
+      cursor: grab;
+      transition: all 0.2s ease;
+    }
+    .draggable-chip:active {
+      cursor: grabbing;
+      transform: scale(0.97);
+    }
+    .drop-zone {
+      transition: all 0.2s ease;
+    }
+    .drop-zone.drag-over {
+      border-color: #fbbf24 !important;
+      background-color: rgba(251, 191, 36, 0.18) !important;
+      transform: scale(1.01);
+    }
+
+    /* Toast Notifikasi (Pengganti alert) */
+    #toast-box {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-120%);
+      z-index: 80;
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    #toast-box.show {
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: scale(0.98); }
+      to { opacity: 1; transform: scale(1); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Audio Elements -->
+  <audio id="bgm-audio" src="bgm.mp3" loop preload="auto"></audio>
+  <audio id="transition-audio" src="transition.mp3" preload="auto"></audio>
+
+  <!-- Kontainer Utama 16:9 -->
+  <div id="game-viewport">
+    <div class="fallback-stars"></div>
+
+    <!-- Background Peta Utama (prioritas bg.gif, fallback ke bg.jpg) -->
+    <img id="map-bg" src="bg.gif" alt="The Enchanted Informatics Quest Map" onerror="handleBgFallback(this)" />
+
+    <!-- HUD Atas (Info Pemain & Kontrol Audio) -->
+    <div id="map-hud" class="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+      <!-- Info Siswa -->
+      <div class="pointer-events-auto flex items-center gap-2.5 bg-slate-950/80 backdrop-blur-md border border-amber-400/40 rounded-full px-3.5 py-1.5 shadow-lg">
+        <div class="w-7 h-7 rounded-full bg-gradient-to-br from-amber-300 to-amber-600 flex items-center justify-center text-slate-950 font-bold text-xs shadow">
+          <i class="fa-solid fa-hat-wizard"></i>
+        </div>
+        <div class="leading-tight">
+          <div id="hud-name" class="text-xs sm:text-sm font-bold text-amber-200">Petualang Baru</div>
+          <div id="hud-progress" class="text-[10px] sm:text-xs text-slate-300">Progress: 0 / 8 Stage</div>
+        </div>
+      </div>
+
+      <!-- Kontrol Audio & Petunjuk -->
+      <div class="pointer-events-auto flex items-center gap-2">
+        <button id="btn-bgm" onclick="toggleBGM()" title="Putar / Matikan Musik Latar"
+          class="flex items-center gap-1.5 bg-slate-950/80 hover:bg-slate-900 backdrop-blur-md border border-amber-400/40 rounded-full px-3 py-1.5 text-xs font-semibold text-amber-200 shadow-lg transition">
+          <i id="bgm-icon" class="fa-solid fa-volume-xmark text-amber-400"></i>
+          <span id="bgm-label" class="hidden sm:inline">BGM: Mati</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 8 Shape Stage yang Bisa Diklik (Disesuaikan dengan posisi pulau di peta 16:9) -->
+    <div id="stages-layer" class="absolute inset-0 z-10"></div>
+
+    <!-- Overlay Modal untuk Stage 1 - 8 -->
+    <div id="stage-overlay">
+      <div class="enchanted-card">
+        <!-- Header Modal -->
+        <div class="flex items-center justify-between px-5 py-3 bg-slate-950/85 border-b border-amber-400/30 shrink-0">
+          <div class="flex items-center gap-3 min-w-0">
+            <span id="modal-badge" class="px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold tracking-wider shrink-0">
+              STAGE 1
+            </span>
+            <h2 id="modal-title" class="font-fantasy text-base sm:text-xl font-bold text-amber-100 truncate">
+              Judul Stage
+            </h2>
+          </div>
+          <div id="modal-right-info" class="flex items-center gap-2 shrink-0"></div>
+        </div>
+
+        <!-- Konten Dinamis Stage -->
+        <div id="modal-body" class="flex-1 overflow-y-auto custom-scroll p-4 sm:p-6"></div>
+
+        <!-- Footer Modal -->
+        <div id="modal-footer" class="px-5 py-3 bg-slate-950/85 border-t border-amber-400/30 flex items-center justify-between gap-3 shrink-0"></div>
+      </div>
+    </div>
+
+    <!-- Custom Toast Notification -->
+    <div id="toast-box" class="bg-slate-900/95 border border-amber-400 text-amber-100 px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
+      <i id="toast-icon" class="fa-solid fa-circle-info text-amber-400"></i>
+      <span id="toast-text">Pesan</span>
+    </div>
+
+    <!-- Custom Confirm Modal (Pengganti confirm()) -->
+    <div id="confirm-overlay" style="z-index: 70;" class="hidden absolute inset-0 z-[70] bg-slate-950/80 backdrop-blur-sm items-center justify-center p-4">
+      <div class="bg-slate-900 border-2 border-amber-400/60 rounded-2xl max-w-md w-full p-5 shadow-2xl text-center">
+        <div class="w-12 h-12 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto mb-3 text-xl">
+          <i class="fa-solid fa-circle-question"></i>
+        </div>
+        <h3 id="confirm-title" class="font-fantasy text-lg font-bold text-amber-200 mb-2">Konfirmasi</h3>
+        <p id="confirm-desc" class="text-sm text-slate-300 mb-5"></p>
+        <div class="flex justify-center gap-3">
+          <button onclick="closeConfirm(false)" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-semibold transition">Batal</button>
+          <button onclick="closeConfirm(true)" class="btn-gold px-5 py-2 rounded-xl text-sm">Ya, Lanjutkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // KONFIGURASI GOOGLE SPREADSHEET
+    // Tempel URL Web App Google Apps Script Anda di bawah ini!
+    // =========================================================================
+    const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyZQ8dDQMV4tMBbfIrKj2ZAIfQPMBLQO-oHXkIa9ExXthmsCK6KmAoluOA-gsWm3txs/exec"; // Contoh: "https://script.google.com/macros/s/AKfycb.../exec"
+
+    // =========================================================================
+    // FALLBACK GAMBAR PETA (bg.gif -> bg.jpg -> CSS Starry Map)
+    // =========================================================================
+    function handleBgFallback(img) {
+      if (!img.dataset.triedJpg) {
+        img.dataset.triedJpg = "true";
+        img.src = "bg.jpg";
+      } else {
+        img.style.display = "none";
+        document.getElementById("game-viewport").classList.add("no-bg");
+      }
+    }
+
+    // =========================================================================
+    // SISTEM AUDIO (bgm.mp3 & transition.mp3)
+    // =========================================================================
+    const bgmAudio = document.getElementById("bgm-audio");
+    const transitionAudio = document.getElementById("transition-audio");
+    let bgmPlaying = false;
+    let audioInitialized = false;
+
+    bgmAudio.volume = 0.35;
+    transitionAudio.volume = 0.7;
+
+    function initAudioOnFirstInteraction() {
+      if (audioInitialized) return;
+      audioInitialized = true;
+      bgmAudio.play().then(() => {
+        bgmPlaying = true;
+        updateBgmUI();
+      }).catch(() => {
+        // Jika browser memblokir atau file bgm.mp3 belum ada
+        bgmPlaying = false;
+        updateBgmUI();
+      });
+    }
+
+    function toggleBGM() {
+      audioInitialized = true;
+      if (bgmPlaying) {
+        bgmAudio.pause();
+        bgmPlaying = false;
+        updateBgmUI();
+      } else {
+        bgmAudio.play().then(() => {
+          bgmPlaying = true;
+          updateBgmUI();
+        }).catch(() => {
+          showToast("Pastikan file bgm.mp3 ada di folder yang sama dengan index.html.", "warning");
+        });
+      }
+    }
+
+    function updateBgmUI() {
+      const icon = document.getElementById("bgm-icon");
+      const label = document.getElementById("bgm-label");
+      if (bgmPlaying) {
+        icon.className = "fa-solid fa-volume-high text-emerald-400";
+        label.textContent = "BGM: Aktif";
+      } else {
+        icon.className = "fa-solid fa-volume-xmark text-amber-400";
+        label.textContent = "BGM: Mati";
+      }
+    }
+
+    function playTransitionSound() {
+      try {
+        transitionAudio.currentTime = 0;
+        transitionAudio.play().catch(() => {});
+      } catch (e) {}
+    }
+
+    // =========================================================================
+    // TOAST & CONFIRM HELPER (Tanpa alert / confirm bawaan browser)
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(message, type = "info") {
+      const box = document.getElementById("toast-box");
+      const text = document.getElementById("toast-text");
+      const icon = document.getElementById("toast-icon");
+      text.textContent = message;
+      if (type === "success") {
+        icon.className = "fa-solid fa-circle-check text-emerald-400";
+      } else if (type === "warning") {
+        icon.className = "fa-solid fa-triangle-exclamation text-amber-400";
+      } else {
+        icon.className = "fa-solid fa-circle-info text-sky-400";
+      }
+      box.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.remove("show"), 3000);
+    }
+
+    let confirmCallback = null;
+    function openConfirm(title, desc, onYes) {
+      document.getElementById("confirm-title").textContent = title;
+      document.getElementById("confirm-desc").textContent = desc;
+      confirmCallback = onYes;
+      const ov = document.getElementById("confirm-overlay");
+      ov.classList.remove("hidden");
+      ov.classList.add("flex");
+    }
+    function closeConfirm(accepted) {
+      const ov = document.getElementById("confirm-overlay");
+      ov.classList.add("hidden");
+      ov.classList.remove("flex");
+      if (accepted && typeof confirmCallback === "function") {
+        confirmCallback();
+      }
+      confirmCallback = null;
+    }
+
+    // =========================================================================
+    // DATA KONFIGURASI 8 STAGE PADA PETA 16:9
+    // Koordinat (% left, top, width, height) disesuaikan presisi dengan bg.jpg
+    // =========================================================================
+    const STAGES_CONFIG = [
+      { id: 1, name: "Start", subtitle: "Identitas & Misi", left: 25.0, top: 17.8, width: 15.2, height: 15.5, icon: "fa-flag" },
+      { id: 2, name: "Computational Thinking", subtitle: "Materi CP 1.1 & 1.2", left: 26.0, top: 39.2, width: 15.8, height: 15.8, icon: "fa-brain" },
+      { id: 3, name: "Quest 1", subtitle: "Soal Berpikir Komputasional", left: 26.3, top: 62.6, width: 15.2, height: 15.5, icon: "fa-gem" },
+      { id: 4, name: "Digital Literacy", subtitle: "Materi CP 2.1 – 2.4", left: 47.2, top: 62.6, width: 15.2, height: 15.5, icon: "fa-shield-halved" },
+      { id: 5, name: "Quest 2", subtitle: "Soal Literasi Digital", left: 47.2, top: 39.4, width: 15.2, height: 15.5, icon: "fa-gem" },
+      { id: 6, name: "Data Analysis", subtitle: "Materi CP 3.1 & 3.2", left: 70.1, top: 39.4, width: 15.2, height: 15.5, icon: "fa-chart-column" },
+      { id: 7, name: "Quest 3", subtitle: "Soal Analisis Data", left: 70.1, top: 62.6, width: 15.2, height: 15.5, icon: "fa-gem" },
+      { id: 8, name: "Finish", subtitle: "Nilai Akhir & Hasil", left: 70.1, top: 85.8, width: 15.8, height: 15.5, icon: "fa-crown" }
+    ];
+
+    // =========================================================================
+    // STATE GAME UTAMA
+    // =========================================================================
+    let gameState = createInitialState();
+
+    function createInitialState() {
+      return {
+        student: {
+          nama: "",
+          kelas: "",
+          keterangan: ""
+        },
+        completedStages: [], // contoh: [1, 2, 3]
+        scores: {
+          q1: 0,
+          q2: 0,
+          q3: 0
+        },
+        questDetails: {
+          q1: [],
+          q2: [],
+          q3: []
+        },
+        spreadsheetSent: false,
+        spreadsheetStatus: "idle" // idle | sending | saved | demo | error
+      };
+    }
+
+    // State sementara saat mengerjakan Quest
+    let activeQuest = null; // { stageId, questKey, title, questions, currentIdx, answers }
+
+    // =========================================================================
+    // DATA MATERI (STAGE 2, 4, 6)
+    // =========================================================================
+    const MATERIALS = {
+      2: {
+        badge: "STAGE 2 · MATERI",
+        title: "Berpikir Komputasional & Engineering Process",
+        subtitle: "CP 1.1 Berpikir Komputasional dan CP 1.2 Engineering Process",
+        tabs: [
+          {
+            label: "A. Berpikir Komputasional",
+            html: `
+              <div class="space-y-4 text-sm sm:text-base text-slate-200 leading-relaxed">
+                <div class="p-4 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                  <h3 class="text-amber-300 font-bold text-base sm:text-lg mb-1"><i class="fa-solid fa-brain mr-2"></i>Pengertian Berpikir Komputasional</h3>
+                  <p>Cara menyelesaikan masalah kompleks secara terstruktur agar solusinya <strong>efektif, efisien, dan dapat dipertanggungjawabkan</strong>. Ada empat pilar utama:</p>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl border border-amber-400/30">
+                  <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead class="bg-amber-500/20 text-amber-200">
+                      <tr>
+                        <th class="p-3 border-b border-amber-400/30 font-bold">Pilar</th>
+                        <th class="p-3 border-b border-amber-400/30 font-bold">Inti</th>
+                        <th class="p-3 border-b border-amber-400/30 font-bold">Contoh</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-700/70 bg-slate-900/60">
+                      <tr>
+                        <td class="p-3 font-bold text-amber-300">Dekomposisi</td>
+                        <td class="p-3">Memecah masalah besar menjadi bagian-bagian kecil yang lebih mudah dikerjakan</td>
+                        <td class="p-3">Pameran seni dibagi menjadi seksi acara, perlengkapan, publikasi, dan konsumsi</td>
+                      </tr>
+                      <tr>
+                        <td class="p-3 font-bold text-amber-300">Pengenalan Pola</td>
+                        <td class="p-3">Mencari kesamaan atau keteraturan pada masalah yang serupa</td>
+                        <td class="p-3">Keluhan gagal login selalu muncul saat banyak murid masuk bersamaan</td>
+                      </tr>
+                      <tr>
+                        <td class="p-3 font-bold text-amber-300">Abstraksi</td>
+                        <td class="p-3">Menyaring informasi penting dan mengabaikan detail yang tidak relevan</td>
+                        <td class="p-3">Presensi wajah hanya memakai jarak antar-mata, bentuk hidung, dan proporsi rahang; rambut dan topi diabaikan</td>
+                      </tr>
+                      <tr>
+                        <td class="p-3 font-bold text-amber-300">Algoritma</td>
+                        <td class="p-3">Menyusun langkah yang logis dan berurutan</td>
+                        <td class="p-3">Murid scan kartu &rarr; sistem mencatat waktu &rarr; notifikasi dikirim ke orang tua</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="grid sm:grid-cols-2 gap-3">
+                  <div class="p-3.5 rounded-xl bg-emerald-950/50 border border-emerald-400/30 text-xs sm:text-sm">
+                    <div class="font-bold text-emerald-300 mb-1"><i class="fa-solid fa-check-circle mr-1.5"></i>Data yang Relevan</div>
+                    Data yang berhubungan langsung dengan penyebab masalah. Contoh: WiFi sering putus &rarr; kapasitas bandwidth, jumlah perangkat aktif, dan jadwal ujian; warna router tidak relevan.
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-rose-950/50 border border-rose-400/30 text-xs sm:text-sm">
+                    <div class="font-bold text-rose-300 mb-1"><i class="fa-solid fa-triangle-exclamation mr-1.5"></i>Penting Diingat</div>
+                    Langsung menulis kode tanpa merancang langkah penyelesaian <strong>bukan</strong> penerapan berpikir komputasional.
+                  </div>
+                </div>
+              </div>
+            `
+          },
+          {
+            label: "B. Engineering Process",
+            html: `
+              <div class="space-y-4 text-sm sm:text-base text-slate-200 leading-relaxed">
+                <div class="p-4 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                  <h3 class="text-amber-300 font-bold text-base sm:text-lg mb-1"><i class="fa-solid fa-gears mr-2"></i>Tahapan Engineering Process</h3>
+                  <p>Tahapan sistematis dan berulang (<strong>iteratif</strong>) untuk merancang, mengembangkan, dan menyempurnakan solusi digital berdasarkan kebutuhan pengguna:</p>
+                </div>
+
+                <div class="grid sm:grid-cols-2 gap-3 text-xs sm:text-sm">
+                  <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-700 flex gap-3">
+                    <span class="w-7 h-7 rounded-full bg-amber-500 text-slate-950 font-extrabold flex items-center justify-center shrink-0">1</span>
+                    <div><strong class="text-amber-200">Memahami masalah & kebutuhan pengguna:</strong> lewat wawancara dan observasi, dengan melibatkan semua calon pengguna (murid, guru, petugas).</div>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-700 flex gap-3">
+                    <span class="w-7 h-7 rounded-full bg-amber-500 text-slate-950 font-extrabold flex items-center justify-center shrink-0">2</span>
+                    <div><strong class="text-amber-200">Merancang & memilih solusi:</strong> membandingkan alternatif (keamanan, anggaran, kemudahan penggunaan) agar efektif, efisien, dan dapat dipertanggungjawabkan.</div>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-700 flex gap-3">
+                    <span class="w-7 h-7 rounded-full bg-amber-500 text-slate-950 font-extrabold flex items-center justify-center shrink-0">3</span>
+                    <div><strong class="text-amber-200">Membuat prototipe:</strong> yaitu versi awal yang siap dicoba.</div>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-700 flex gap-3">
+                    <span class="w-7 h-7 rounded-full bg-amber-500 text-slate-950 font-extrabold flex items-center justify-center shrink-0">4</span>
+                    <div><strong class="text-amber-200">Uji coba (testing):</strong> oleh pengguna nyata untuk menemukan error atau kekurangan sebelum rilis resmi.</div>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-700 flex gap-3">
+                    <span class="w-7 h-7 rounded-full bg-amber-500 text-slate-950 font-extrabold flex items-center justify-center shrink-0">5</span>
+                    <div><strong class="text-amber-200">Penyempurnaan (refinement):</strong> sesuai hasil uji. Contoh: teks kecil & warna sama &rarr; perbesar dan beri kontras; menu membingungkan &rarr; sederhanakan.</div>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-700 flex gap-3">
+                    <span class="w-7 h-7 rounded-full bg-amber-500 text-slate-950 font-extrabold flex items-center justify-center shrink-0">6</span>
+                    <div><strong class="text-amber-200">Peluncuran & pemeliharaan:</strong> pantau ulasan pengguna dan perbaiki masalah setelah rilis.</div>
+                  </div>
+                </div>
+
+                <div class="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs sm:text-sm text-amber-100">
+                  <i class="fa-solid fa-lightbulb text-amber-300 mr-1.5"></i>
+                  <strong>Catatan Kunci:</strong> Langkah paling awal <em>bukan</em> menulis kode atau memilih warna, melainkan memahami masalah dan kebutuhan pengguna. Pengembangan <strong>tidak berhenti</strong> saat aplikasi diluncurkan.
+                </div>
+              </div>
+            `
+          }
+        ]
+      },
+      4: {
+        badge: "STAGE 4 · MATERI",
+        title: "Literasi Digital",
+        subtitle: "CP 2.1 Evaluasi Informasi, CP 2.2 Merancang Konten, CP 2.3 Diseminasi, CP 2.4 Kewargaan Digital",
+        tabs: [
+          {
+            label: "A. Evaluasi Informasi",
+            html: `
+              <div class="space-y-4 text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <div class="p-4 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                  <h3 class="text-amber-300 font-bold text-base mb-1"><i class="fa-solid fa-magnifying-glass mr-2"></i>Mengevaluasi Informasi Digital</h3>
+                  <p>Sebelum dipercaya atau dibagikan, periksa <strong>tiga hal</strong>: <strong>kredibilitas</strong> (siapa penulisnya, apa sumber dan buktinya), <strong>relevansi & kemutakhiran</strong> (kapan terbitnya, masih sesuai kondisi sekarang?), dan <strong>kecocokan</strong> dengan sumber terpercaya lain.</p>
+                </div>
+                <div class="grid sm:grid-cols-3 gap-3">
+                  <div class="p-3.5 rounded-xl bg-rose-950/45 border border-rose-400/30">
+                    <div class="font-bold text-rose-300 mb-1.5"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Tanda Waspada</div>
+                    <ul class="list-disc pl-4 space-y-1">
+                      <li>Tanpa nama pengirim atau instansi</li>
+                      <li>Judul bombastis tanpa data</li>
+                      <li>Video tanpa logo pembuat</li>
+                      <li>Artikel atau data yang sudah lama</li>
+                    </ul>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-amber-950/40 border border-amber-400/30">
+                    <div class="font-bold text-amber-300 mb-1.5"><i class="fa-solid fa-ban mr-1"></i>Bukan Bukti Kebenaran</div>
+                    <ul class="list-disc pl-4 space-y-1">
+                      <li>Tampilan atau editan profesional</li>
+                      <li>Banyaknya like atau share</li>
+                      <li>Urutan teratas di mesin pencari</li>
+                    </ul>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-emerald-950/45 border border-emerald-400/30">
+                    <div class="font-bold text-emerald-300 mb-1.5"><i class="fa-solid fa-circle-check mr-1"></i>Cara Memeriksa</div>
+                    <ul class="list-disc pl-4 space-y-1">
+                      <li>Telusuri situs resmi</li>
+                      <li>Konfirmasi ke pihak berwenang (misalnya guru)</li>
+                      <li>Bandingkan penulis, referensi, dan bukti beberapa sumber</li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            `
+          },
+          {
+            label: "B. Merancang Konten",
+            html: `
+              <div class="space-y-4 text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <div class="p-4 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                  <h3 class="text-amber-300 font-bold text-base mb-1"><i class="fa-solid fa-palette mr-2"></i>Merancang Konten Digital</h3>
+                  <p>Konten digital yang efektif harus memperhatikan audiens, keterbacaan visual, inklusivitas, dan kualitas sebelum terbit.</p>
+                </div>
+                <div class="grid sm:grid-cols-2 gap-3">
+                  <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-700">
+                    <div class="font-bold text-amber-300 mb-1">1. Kenali Audiens</div>
+                    <p><strong>Murid:</strong> bahasa komunikatif dan contoh sesuai usia. <strong>Orang tua & masyarakat umum:</strong> bahasa jelas, sopan, dan ringkas.</p>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-700">
+                    <div class="font-bold text-amber-300 mb-1">2. Desain Mudah Dibaca</div>
+                    <p>Gunakan <strong>warna kontras</strong> yang jelas dan <strong>hierarki visual</strong> (judul menonjol dibanding isi teks).</p>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-700">
+                    <div class="font-bold text-amber-300 mb-1">3. Buat Inklusif</div>
+                    <p>Sertakan <strong>alt text</strong> pada gambar dan <strong>subtitle</strong> pada video agar dapat diakses semua kalangan.</p>
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-700">
+                    <div class="font-bold text-amber-300 mb-1">4. Periksa Mutu Sebelum Terbit</div>
+                    <p>Cek ulang ilustrasi, ejaan, dan nada tulisan sebelum dipublikasikan.</p>
+                  </div>
+                </div>
+              </div>
+            `
+          },
+          {
+            label: "C. Menyebarkan Konten",
+            html: `
+              <div class="space-y-3.5 text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <div class="p-4 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                  <h3 class="text-amber-300 font-bold text-base mb-1"><i class="fa-solid fa-share-nodes mr-2"></i>Diseminasi Konten yang Tepat</h3>
+                  <p>Pilih platform sesuai tujuan dan sifat informasi, jaga etika publikasi, dan evaluasi berdasarkan dampak nyata.</p>
+                </div>
+                <ul class="space-y-2.5">
+                  <li class="p-3 rounded-xl bg-slate-900/70 border border-slate-700"><strong class="text-amber-300">Keamanan Informasi Pribadi:</strong> Informasi pribadi (misalnya PIN akun rapor) harus lewat <strong>saluran pribadi</strong>, bukan grup terbuka, papan pengumuman, atau media sosial.</li>
+                  <li class="p-3 rounded-xl bg-slate-900/70 border border-slate-700"><strong class="text-amber-300">Kesesuaian Platform:</strong> Pesan utama tetap sama, format disesuaikan platform (Instagram untuk infografis, X untuk diskusi teks). Untuk menjangkau orang tua secara langsung dan cepat, kanal pesan langsung ke ponsel (misalnya grup WhatsApp orang tua) lebih andal daripada media sosial berbasis algoritma.</li>
+                  <li class="p-3 rounded-xl bg-slate-900/70 border border-slate-700"><strong class="text-amber-300">Etika Publikasi:</strong> Minta persetujuan murid sebelum wajah atau rekamannya tampil, dan hapus adegan yang mempermalukan.</li>
+                  <li class="p-3 rounded-xl bg-slate-900/70 border border-slate-700"><strong class="text-amber-300">Efektivitas:</strong> Dilihat dari <strong>tindakan nyata audiens</strong> (misalnya donasi masuk), bukan hanya jumlah views dan likes.</li>
+                </ul>
+              </div>
+            `
+          },
+          {
+            label: "D. Kewargaan Digital",
+            html: `
+              <div class="space-y-3.5 text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <div class="p-4 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                  <h3 class="text-amber-300 font-bold text-base mb-1"><i class="fa-solid fa-shield-halved mr-2"></i>Dampak & Kewargaan Digital</h3>
+                  <p>Setiap aktivitas daring memiliki konsekuensi etis, sosial, dan hukum.</p>
+                </div>
+                <div class="grid sm:grid-cols-2 gap-3">
+                  <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-700">
+                    <div class="font-bold text-amber-300 mb-1">Jejak Digital</div>
+                    Setiap aktivitas daring meninggalkan jejak digital; akun anonim tidak menjamin aman, dan menghapus unggahan tidak otomatis menghilangkan semua jejaknya.
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-700">
+                    <div class="font-bold text-amber-300 mb-1">Etika & Hukum</div>
+                    Perundungan dan ujaran kebencian melanggar etika dan dapat berujung sanksi hukum (termasuk menurut UU ITE).
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-700">
+                    <div class="font-bold text-amber-300 mb-1">Hak Cipta & Lisensi</div>
+                    Pakai karya orang lain dengan izin atau lisensi yang sesuai serta cantumkan sumbernya.
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/70 border border-slate-700">
+                    <div class="font-bold text-amber-300 mb-1">Hoaks & Kebijakan</div>
+                    Menyebar informasi tanpa verifikasi memicu kepanikan dan menurunkan kepercayaan. Rekomendasi kebijakan (misal gadget) didasarkan pada analisis dampak sosial, psikologis, keamanan, dan kebutuhan murid, bukan opini pribadi atau tren viral.
+                  </div>
+                </div>
+              </div>
+            `
+          }
+        ]
+      },
+      6: {
+        badge: "STAGE 6 · MATERI",
+        title: "Analisis Data & Spreadsheet",
+        subtitle: "CP 3.1 Karakteristik & Kualitas Data dan CP 3.2 Fitur Aplikasi Pengolah Data",
+        tabs: [
+          {
+            label: "A. Karakteristik & Kualitas Data",
+            html: `
+              <div class="space-y-4 text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <div class="grid sm:grid-cols-3 gap-3">
+                  <div class="p-3.5 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                    <div class="font-bold text-amber-300 mb-1">Kategorikal</div>
+                    Data golongan/label yang tidak dioperasikan matematis (jenis kelamin, golongan darah, <strong>NIS</strong> meski berbentuk angka).
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                    <div class="font-bold text-amber-300 mb-1">Numerik Diskrit & Kontinu</div>
+                    <strong>Diskrit:</strong> hasil menghitung, bilangan bulat (jumlah murid). <strong>Kontinu:</strong> hasil mengukur, bisa pecahan (tinggi badan, suhu).
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                    <div class="font-bold text-amber-300 mb-1">Primer & Sekunder</div>
+                    <strong>Primer:</strong> dikumpulkan sendiri. <strong>Sekunder:</strong> diperoleh dari pihak lain (misal statistik penduduk dari BPS).
+                  </div>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl border border-amber-400/30">
+                  <table class="w-full text-left border-collapse">
+                    <thead class="bg-amber-500/20 text-amber-200">
+                      <tr>
+                        <th class="p-2.5 border-b border-amber-400/30">Prinsip Kualitas</th>
+                        <th class="p-2.5 border-b border-amber-400/30">Artinya</th>
+                        <th class="p-2.5 border-b border-amber-400/30">Contoh Pelanggaran</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-700/70 bg-slate-900/60">
+                      <tr><td class="p-2.5 font-bold text-amber-300">Unik</td><td class="p-2.5">Tidak ada data yang tercatat berulang</td><td class="p-2.5">Satu murid tercatat dua kali</td></tr>
+                      <tr><td class="p-2.5 font-bold text-amber-300">Konsisten</td><td class="p-2.5">Format dan isi data seragam</td><td class="p-2.5">Kelas ditulis XI-A dan 11 A</td></tr>
+                      <tr><td class="p-2.5 font-bold text-amber-300">Valid</td><td class="p-2.5">Sesuai aturan yang berlaku</td><td class="p-2.5">Persentase kehadiran 125%</td></tr>
+                      <tr><td class="p-2.5 font-bold text-amber-300">Akurat</td><td class="p-2.5">Sesuai kondisi sebenarnya</td><td class="p-2.5">Nama atau angka salah catat</td></tr>
+                      <tr><td class="p-2.5 font-bold text-amber-300">Lengkap</td><td class="p-2.5">Seluruh data yang dibutuhkan tersedia</td><td class="p-2.5">Kolom usia kosong</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="p-3 rounded-xl bg-rose-950/50 border border-rose-400/30">
+                  <i class="fa-solid fa-triangle-exclamation text-rose-300 mr-1.5"></i>
+                  <strong>Missing Value:</strong> Nilai kosong tidak boleh langsung diisi rata-rata atau perkiraan tanpa mempertimbangkan karakteristik data.
+                </div>
+              </div>
+            `
+          },
+          {
+            label: "B. Fitur & Fungsi Spreadsheet",
+            html: `
+              <div class="space-y-4 text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <div class="grid sm:grid-cols-2 gap-3">
+                  <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-700">
+                    <div class="font-bold text-amber-300 mb-1"><i class="fa-solid fa-filter mr-1.5"></i>Filter & Sort</div>
+                    <strong>Filter:</strong> menampilkan data sesuai kriteria tanpa mengubah urutan atau menghapus data lain. <strong>Sort:</strong> mengurutkan data.
+                  </div>
+                  <div class="p-3.5 rounded-xl bg-slate-900/75 border border-slate-700">
+                    <div class="font-bold text-amber-300 mb-1"><i class="fa-solid fa-table mr-1.5"></i>PivotTable</div>
+                    Meringkas dan mengelompokkan data untuk menemukan pola informasi secara cepat.
+                  </div>
+                </div>
+
+                <div class="p-4 rounded-xl bg-indigo-950/60 border border-indigo-400/30">
+                  <div class="font-bold text-amber-300 mb-2"><i class="fa-solid fa-calculator mr-1.5"></i>Fungsi & Rumus Penting</div>
+                  <div class="grid sm:grid-cols-2 gap-2">
+                    <div class="bg-slate-900/70 p-2.5 rounded-lg"><code class="text-emerald-300 font-bold">SUM</code> : Menjumlahkan nilai</div>
+                    <div class="bg-slate-900/70 p-2.5 rounded-lg"><code class="text-emerald-300 font-bold">AVERAGE</code> : Menghitung rata-rata</div>
+                    <div class="bg-slate-900/70 p-2.5 rounded-lg"><code class="text-emerald-300 font-bold">COUNTIF</code> : Menghitung banyak data berdasarkan kriteria</div>
+                    <div class="bg-slate-900/70 p-2.5 rounded-lg"><code class="text-emerald-300 font-bold">SUMIF</code> : Menjumlahkan nilai berdasarkan kriteria</div>
+                    <div class="bg-slate-900/70 p-2.5 rounded-lg sm:col-span-2"><code class="text-emerald-300 font-bold">=E2*F2</code> : Menghitung total tiap transaksi (jumlah &times; harga satuan)</div>
+                  </div>
+                </div>
+
+                <div class="p-4 rounded-xl bg-emerald-950/45 border border-emerald-400/30">
+                  <div class="font-bold text-emerald-300 mb-1.5"><i class="fa-solid fa-chart-pie mr-1.5"></i>Visualisasi Grafik</div>
+                  <ul class="list-disc pl-4 space-y-1">
+                    <li><strong>Grafik Garis (Line):</strong> perubahan dari waktu ke waktu.</li>
+                    <li><strong>Grafik Batang/Kolom (Bar/Column):</strong> membandingkan antar kategori.</li>
+                    <li><strong>Grafik Lingkaran (Pie):</strong> proporsi bagian dari keseluruhan (100%).</li>
+                    <li><strong>Syarat grafik yang baik:</strong> memiliki judul, label sumbu, dan satuan jelas, tidak berlebihan efek (misal 3D tebal), serta sumbu Y dimulai dari nol.</li>
+                  </ul>
+                </div>
+              </div>
+            `
+          }
+        ]
+      }
+    };
+
+    // =========================================================================
+    // TABEL PENDUKUNG UNTUK QUEST 3 (STAGE 7)
+    // =========================================================================
+    const TABLE_KEHADIRAN_HTML = `
+      <div class="overflow-x-auto my-3 rounded-lg border border-slate-600/70">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-800 text-amber-200">
+            <tr><th class="p-2 border-b border-slate-600">No</th><th class="p-2 border-b border-slate-600">Nama</th><th class="p-2 border-b border-slate-600">Hari Hadir</th><th class="p-2 border-b border-slate-600">Hari Efektif</th><th class="p-2 border-b border-slate-600">Persentase</th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-700 bg-slate-900/70">
+            <tr><td class="p-2">1</td><td class="p-2">Aira</td><td class="p-2">18</td><td class="p-2">20</td><td class="p-2">90%</td></tr>
+            <tr><td class="p-2">2</td><td class="p-2">Bima</td><td class="p-2">20</td><td class="p-2">20</td><td class="p-2">100%</td></tr>
+            <tr><td class="p-2">3</td><td class="p-2">Citra</td><td class="p-2">15</td><td class="p-2">20</td><td class="p-2">75%</td></tr>
+            <tr class="bg-rose-950/40"><td class="p-2 font-bold">4</td><td class="p-2 font-bold text-rose-300">Dito</td><td class="p-2 font-bold">25</td><td class="p-2">20</td><td class="p-2 font-bold text-rose-300">125%</td></tr>
+            <tr><td class="p-2">5</td><td class="p-2">Eka</td><td class="p-2">16</td><td class="p-2">20</td><td class="p-2">80%</td></tr>
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    const TABLE_KANTIN_HTML = `
+      <div class="overflow-x-auto my-3 rounded-lg border border-slate-600/70 max-h-48">
+        <table class="w-full text-left border-collapse text-[11px] sm:text-xs">
+          <thead class="bg-slate-800 text-amber-200 sticky top-0">
+            <tr>
+              <th class="p-1.5 border border-slate-700">Baris</th>
+              <th class="p-1.5 border border-slate-700">A (No)</th>
+              <th class="p-1.5 border border-slate-700">B (Tanggal)</th>
+              <th class="p-1.5 border border-slate-700">C (Nama Produk)</th>
+              <th class="p-1.5 border border-slate-700">D (Kategori)</th>
+              <th class="p-1.5 border border-slate-700">E (Jumlah Terjual)</th>
+              <th class="p-1.5 border border-slate-700">F (Harga Satuan)</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-700 bg-slate-900/75">
+            <tr><td class="p-1.5 border border-slate-700 font-bold text-slate-400">2</td><td class="p-1.5 border border-slate-700">1</td><td class="p-1.5 border border-slate-700">1/9/2026</td><td class="p-1.5 border border-slate-700">Roti</td><td class="p-1.5 border border-slate-700">Makanan</td><td class="p-1.5 border border-slate-700">10</td><td class="p-1.5 border border-slate-700">5.000</td></tr>
+            <tr><td class="p-1.5 border border-slate-700 font-bold text-slate-400">3</td><td class="p-1.5 border border-slate-700">2</td><td class="p-1.5 border border-slate-700">1/9/2026</td><td class="p-1.5 border border-slate-700">Teh</td><td class="p-1.5 border border-slate-700">Minuman</td><td class="p-1.5 border border-slate-700">8</td><td class="p-1.5 border border-slate-700">3.000</td></tr>
+            <tr><td class="p-1.5 border border-slate-700 font-bold text-slate-400">4</td><td class="p-1.5 border border-slate-700">3</td><td class="p-1.5 border border-slate-700">2/9/2026</td><td class="p-1.5 border border-slate-700">Pisang</td><td class="p-1.5 border border-slate-700">Makanan</td><td class="p-1.5 border border-slate-700">12</td><td class="p-1.5 border border-slate-700">2.000</td></tr>
+            <tr><td class="p-1.5 border border-slate-700 font-bold text-slate-400">5</td><td class="p-1.5 border border-slate-700">4</td><td class="p-1.5 border border-slate-700">2/9/2026</td><td class="p-1.5 border border-slate-700">Susu</td><td class="p-1.5 border border-slate-700">Minuman</td><td class="p-1.5 border border-slate-700">6</td><td class="p-1.5 border border-slate-700">6.000</td></tr>
+            <tr><td class="p-1.5 border border-slate-700 font-bold text-slate-400">6</td><td class="p-1.5 border border-slate-700">5</td><td class="p-1.5 border border-slate-700">3/9/2026</td><td class="p-1.5 border border-slate-700">Air Mineral</td><td class="p-1.5 border border-slate-700">Minuman</td><td class="p-1.5 border border-slate-700">15</td><td class="p-1.5 border border-slate-700">3.000</td></tr>
+            <tr><td class="p-1.5 border border-slate-700 font-bold text-slate-400">7</td><td class="p-1.5 border border-slate-700">6</td><td class="p-1.5 border border-slate-700">3/9/2026</td><td class="p-1.5 border border-slate-700">Roti</td><td class="p-1.5 border border-slate-700">Makanan</td><td class="p-1.5 border border-slate-700">7</td><td class="p-1.5 border border-slate-700">5.000</td></tr>
+            <tr><td class="p-1.5 border border-slate-700 font-bold text-slate-400">8</td><td class="p-1.5 border border-slate-700">7</td><td class="p-1.5 border border-slate-700">4/9/2026</td><td class="p-1.5 border border-slate-700">Teh</td><td class="p-1.5 border border-slate-700">Minuman</td><td class="p-1.5 border border-slate-700">10</td><td class="p-1.5 border border-slate-700">3.000</td></tr>
+            <tr><td class="p-1.5 border border-slate-700 font-bold text-slate-400">9</td><td class="p-1.5 border border-slate-700">8</td><td class="p-1.5 border border-slate-700">4/9/2026</td><td class="p-1.5 border border-slate-700">Pisang</td><td class="p-1.5 border border-slate-700">Makanan</td><td class="p-1.5 border border-slate-700">9</td><td class="p-1.5 border border-slate-700">2.000</td></tr>
+            <tr><td class="p-1.5 border border-slate-700 font-bold text-slate-400">10</td><td class="p-1.5 border border-slate-700">9</td><td class="p-1.5 border border-slate-700">5/9/2026</td><td class="p-1.5 border border-slate-700">Susu</td><td class="p-1.5 border border-slate-700">Minuman</td><td class="p-1.5 border border-slate-700">5</td><td class="p-1.5 border border-slate-700">6.000</td></tr>
+            <tr><td class="p-1.5 border border-slate-700 font-bold text-slate-400">11</td><td class="p-1.5 border border-slate-700">10</td><td class="p-1.5 border border-slate-700">5/9/2026</td><td class="p-1.5 border border-slate-700">Roti</td><td class="p-1.5 border border-slate-700">Makanan</td><td class="p-1.5 border border-slate-700">11</td><td class="p-1.5 border border-slate-700">5.000</td></tr>
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    const TABLE_SURVEI_HTML = `
+      <div class="overflow-x-auto my-2.5 rounded-lg border border-slate-600/70">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-800 text-amber-200">
+            <tr><th class="p-2 border-b border-slate-600">Nama</th><th class="p-2 border-b border-slate-600">Kelas</th><th class="p-2 border-b border-slate-600">Usia</th><th class="p-2 border-b border-slate-600">Kebiasaan</th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-700 bg-slate-900/70">
+            <tr><td class="p-2">Raka</td><td class="p-2">XI-A</td><td class="p-2">16 tahun</td><td class="p-2">Membaca</td></tr>
+            <tr><td class="p-2">Salsa</td><td class="p-2 text-amber-300 font-semibold">11 A</td><td class="p-2 text-rose-300 font-semibold">-</td><td class="p-2">Membaca</td></tr>
+            <tr><td class="p-2">Tegar</td><td class="p-2">XI-B</td><td class="p-2">17 tahun</td><td class="p-2">Tidak membaca</td></tr>
+            <tr><td class="p-2 text-sky-300 font-semibold">Raka</td><td class="p-2">XI-A</td><td class="p-2">16 tahun</td><td class="p-2">Membaca</td></tr>
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    // =========================================================================
+    // DATA SOAL QUEST 1 (STAGE 3), QUEST 2 (STAGE 5), QUEST 3 (STAGE 7)
+    // =========================================================================
+    const QUESTS = {
+      3: {
+        questKey: "q1",
+        badge: "STAGE 3 · QUEST 1",
+        title: "Quest 1: Berpikir Komputasional",
+        questions: [
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Sekolah ingin mengatasi koneksi internet di Lab Komputer yang sering terputus saat ujian daring berlangsung. Data yang paling relevan untuk dikumpulkan dan dianalisis adalah ....",
+            options: [
+              { key: "A", text: "harga paket internet rumah dan warna router" },
+              { key: "B", text: "jumlah kursi dan ketebalan kaca jendela lab" },
+              { key: "C", text: "kapasitas bandwidth, jumlah perangkat aktif, dan jadwal ujian" },
+              { key: "D", text: "suhu ruangan dan merek Air Conditioner (AC)" },
+              { key: "E", text: "warna kabel jaringan dan merek meja komputer" }
+            ],
+            answer: "C"
+          },
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Panitia Pentas Seni membagi persiapan acara menjadi seksi acara, seksi perlengkapan, seksi publikasi, dan seksi konsumsi. Dalam berpikir komputasional, tindakan memecah masalah besar menjadi bagian-bagian kecil ini disebut ....",
+            options: [
+              { key: "A", text: "pengenalan pola" },
+              { key: "B", text: "abstraksi" },
+              { key: "C", text: "evaluasi sistem" },
+              { key: "D", text: "dekomposisi" },
+              { key: "E", text: "perancangan algoritma" }
+            ],
+            answer: "D"
+          },
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Pengembalian dan pencatatan Chromebook sekolah sering kacau sehingga banyak perangkat tidak terpantau kondisinya. Sebelum mengusulkan aplikasi peminjaman, langkah paling awal dalam tahapan engineering process adalah ....",
+            options: [
+              { key: "A", text: "langsung menulis kode pemrograman aplikasi" },
+              { key: "B", text: "meniru desain aplikasi peminjaman lain yang sudah ada" },
+              { key: "C", text: "mencari tahu penyebab dan memahami kebutuhan murid serta petugas" },
+              { key: "D", text: "menentukan skema warna dan user interface aplikasi" },
+              { key: "E", text: "mengumpulkan dana sekolah untuk membeli perangkat tambahan" }
+            ],
+            answer: "C"
+          },
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Saat uji coba prototipe aplikasi perpustakaan, banyak murid kesulitan membedakan status \"Tersedia\" dan \"Sedang Dipinjam\" karena tulisannya kecil dan berwarna sama. Langkah penyempurnaan (refinement) yang paling tepat adalah ....",
+            options: [
+              { key: "A", text: "menambahkan animasi pada halaman pembuka (loading screen)" },
+              { key: "B", text: "mengubah warna font dan memberi label status yang kontras" },
+              { key: "C", text: "menghapus fitur pencarian dari aplikasi" },
+              { key: "D", text: "mengurangi jumlah buku fisik di perpustakaan" },
+              { key: "E", text: "membuat peringatan tertulis agar murid lebih teliti" }
+            ],
+            answer: "B"
+          },
+          {
+            type: "tf",
+            label: "Benar / Salah",
+            prompt: "Panitia aplikasi pemilihan ketua OSIS hanya memasukkan visi, misi, dan rekam jejak kandidat, serta mengabaikan makanan favorit dan warna kesukaan kandidat. Proses menyaring informasi penting dan membuang detail yang tidak relevan ini disebut abstraksi.",
+            answer: true
+          },
+          {
+            type: "tf",
+            label: "Benar / Salah",
+            prompt: "Setelah prototipe aplikasi \"Mading Digital\" diluncurkan, tim pengembang boleh membiarkannya tanpa perbaikan karena tugas tim sudah selesai.",
+            answer: false
+          },
+          {
+            type: "match",
+            label: "Menjodohkan",
+            prompt: "Pasangkan pilar berpikir komputasional dengan pengertiannya yang tepat.",
+            pairs: [
+              { left: "Dekomposisi", right: "Memecah masalah menjadi bagian yang lebih kecil, misalnya jadwal transportasi, cuaca, dan jarak rumah" },
+              { left: "Abstraksi", right: "Menyaring informasi penting dan mengabaikan detail yang tidak relevan" },
+              { left: "Pengenalan pola", right: "Mencari kesamaan atau keteraturan pada masalah-masalah yang serupa" },
+              { left: "Algoritma", right: "Menyusun urutan instruksi yang logis dari scan kartu hingga notifikasi" },
+              { left: "Debugging", right: "Mencari dan memperbaiki kesalahan pada program" }
+            ]
+          },
+          {
+            type: "cloze",
+            label: "Drag & Drop · Isian Rumpang",
+            prompt: "Seret (atau klik) kata dari Bank Kata ke tempat yang tepat pada paragraf berikut.",
+            segments: [
+              "Tim IT akan membuat aplikasi peminjaman laptop. Mereka mulai dengan ",
+              " dari para calon pengguna: murid sebagai peminjam, guru sebagai pengguna, dan petugas sarana sebagai pengelola. Setelah prototipe dibuat, dilakukan ",
+              " kepada pengguna. Hasilnya dipakai untuk ",
+              " aplikasi. Setelah diluncurkan, aplikasi tetap membutuhkan ",
+              "."
+            ],
+            blanks: ["memahami kebutuhan", "uji coba", "penyempurnaan", "pemeliharaan"],
+            bank: ["memahami kebutuhan", "uji coba", "penyempurnaan", "pemeliharaan", "meniru desain aplikasi lain"]
+          },
+          {
+            type: "group",
+            label: "Drag & Drop · Pengelompokan",
+            prompt: "Seret (atau klik) setiap kartu ke kategori Dekomposisi, Abstraksi, atau Algoritma.",
+            categories: ["Dekomposisi", "Abstraksi", "Algoritma"],
+            items: [
+              { id: "q1_g1", text: "Membagi proyek mading digital menjadi seksi desain, tulisan, dan penyuntingan", category: "Dekomposisi" },
+              { id: "q1_g2", text: "Peta evakuasi hanya menampilkan pintu keluar dan tangga, tanpa lukisan dinding", category: "Abstraksi" },
+              { id: "q1_g3", text: "Langkah: pilih menu → bayar → ambil pesanan", category: "Algoritma" },
+              { id: "q1_g4", text: "Memecah masalah peminjaman laptop menjadi pencatatan peminjam, kondisi fisik, dan riwayat peminjaman", category: "Dekomposisi" },
+              { id: "q1_g5", text: "Mengabaikan warna casing laptop saat mencatat data peminjaman", category: "Abstraksi" },
+              { id: "q1_g6", text: "Urutan: murid scan kartu → sistem mencatat waktu → notifikasi dikirim", category: "Algoritma" }
+            ]
+          },
+          {
+            type: "order",
+            label: "Mengurutkan",
+            prompt: "Urutkan tahapan engineering process berikut dari langkah pertama hingga terakhir (gunakan tombol panah atau drag).",
+            correctOrder: [
+              "Memahami masalah dan kebutuhan pengguna",
+              "Merancang dan memilih alternatif solusi",
+              "Membuat prototipe",
+              "Uji coba oleh pengguna",
+              "Penyempurnaan (refinement) berdasarkan hasil uji",
+              "Peluncuran dan pemeliharaan"
+            ]
+          }
+        ]
+      },
+      5: {
+        questKey: "q2",
+        badge: "STAGE 5 · QUEST 2",
+        title: "Quest 2: Literasi Digital",
+        questions: [
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Willow menemukan video viral yang mengklaim bahwa aplikasi Y dapat melihat nilai ujian semua murid sekolah. Video itu tidak memiliki logo resmi pembuat dan sumber datanya tidak jelas. Tindakan yang paling tepat dilakukan Willow adalah ....",
+            options: [
+              { key: "A", text: "membagikan video itu ke grup kelas agar teman-teman waspada" },
+              { key: "B", text: "menelusuri kebenaran klaim tersebut melalui situs resmi yang kredibel" },
+              { key: "C", text: "memercayainya dan segera mengunduh aplikasi tersebut" },
+              { key: "D", text: "menyimpan video itu untuk diri sendiri dan merahasiakannya dari guru" },
+              { key: "E", text: "menganggap informasi itu benar karena kualitas editannya profesional" }
+            ],
+            answer: "B"
+          },
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Clara mendesain poster jadwal lomba sekolah dengan teks berwarna kuning muda di atas latar putih, dan semua baris tulisan berukuran sama. Aspek yang paling perlu diperbaiki dari desain Clara adalah ....",
+            options: [
+              { key: "A", text: "menambahkan animasi bergerak pada poster" },
+              { key: "B", text: "menyebarkan poster ke lebih banyak platform media sosial" },
+              { key: "C", text: "mengganti aplikasi desain dengan yang lebih mahal" },
+              { key: "D", text: "memperbaiki kontras warna dan hierarki visual agar mudah dibaca" },
+              { key: "E", text: "mengurangi jumlah lomba agar poster tidak terlihat penuh" }
+            ],
+            answer: "D"
+          },
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Kepala Sekolah ingin mengirimkan surat edaran berisi kata sandi (PIN) sementara untuk akun rapor digital masing-masing murid kepada orang tua. Pemilihan platform yang paling tepat dan aman adalah ....",
+            options: [
+              { key: "A", text: "mengirimkan informasi melalui saluran komunikasi pribadi kepada masing-masing orang tua" },
+              { key: "B", text: "membagikan informasi melalui grup komunikasi terbuka sekolah" },
+              { key: "C", text: "menyampaikan informasi melalui konten video di media sosial" },
+              { key: "D", text: "menempelkan informasi pada papan pengumuman di sekolah" },
+              { key: "E", text: "mengunggah informasi melalui akun media sosial resmi sekolah" }
+            ],
+            answer: "A"
+          },
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Vina ingin memakai lagu populer dan memotong klip film luar negeri untuk disatukan dalam video tugas sekolahnya yang akan diunggah ke YouTube. Rekomendasi praktik kewargaan digital yang tepat bagi Vina adalah ....",
+            options: [
+              { key: "A", text: "mengganti judul video agar sesuai dengan tema tugas" },
+              { key: "B", text: "mengubah tampilan video agar terhindar dari deteksi hak cipta" },
+              { key: "C", text: "mencantumkan nama sendiri sebagai pembuat seluruh materi video" },
+              { key: "D", text: "mengunggah video tanpa memeriksa aturan penggunaan karya digital" },
+              { key: "E", text: "menggunakan video yang sesuai izin lisensi dan mencantumkan sumbernya" }
+            ],
+            answer: "E"
+          },
+          {
+            type: "tf",
+            label: "Benar / Salah",
+            prompt: "Artikel berita tentang data fasilitas kesehatan sekolah yang terbit lima tahun lalu dapat langsung dijadikan dasar argumen yang relevan untuk kondisi saat ini, asalkan berasal dari situs resmi.",
+            answer: false
+          },
+          {
+            type: "tf",
+            label: "Benar / Salah",
+            prompt: "Menyebarkan pesan berantai tanpa verifikasi, misalnya kabar razia HP di sekolah, dapat menimbulkan kepanikan dan menurunkan kepercayaan murid pada informasi di lingkungan sekolah.",
+            answer: true
+          },
+          {
+            type: "match",
+            label: "Menjodohkan",
+            prompt: "Pasangkan situasi digital berikut dengan tindakan atau penilaian yang tepat.",
+            pairs: [
+              { left: "Pesan berantai kabar razia HP tanpa nama pengirim dan sumber instansi", right: "Konfirmasi ke guru atau pengumuman resmi sekolah sebelum dipercaya" },
+              { left: "Gambar di website sekolah dan video dokumentasi kegiatan", right: "Beri alt text pada gambar dan subtitle pada video" },
+              { left: "Rekaman murid yang terjatuh dan terlihat malu pada video class meeting", right: "Hapus adegan atau minta persetujuan murid yang bersangkutan" },
+              { left: "Unggahan donasi mendapat 5.000 views tetapi donasi yang masuk sedikit", right: "Evaluasi: tayangan tinggi belum berarti komunikasi efektif" },
+              { left: "Komentar kebencian lewat akun anonim", right: "Melanggar etika, jejaknya dapat ditelusuri, dan dapat berujung sanksi hukum" }
+            ]
+          },
+          {
+            type: "cloze",
+            label: "Drag & Drop · Isian Rumpang",
+            prompt: "Seret (atau klik) kata dari Bank Kata ke tempat yang tepat pada paragraf berikut.",
+            segments: [
+              "Panitia donor darah membuat konten untuk dua audiens. Untuk murid, konten memakai bahasa ",
+              " dengan contoh yang ",
+              ". Untuk orang tua dan masyarakat umum, konten memakai bahasa yang ",
+              " dan pesan yang ",
+              "."
+            ],
+            blanks: ["komunikatif dan santai", "dekat dengan keseharian murid", "jelas dan sopan", "ringkas dan lugas"],
+            bank: ["komunikatif dan santai", "dekat dengan keseharian murid", "jelas dan sopan", "ringkas dan lugas", "penuh istilah teknis"]
+          },
+          {
+            type: "group",
+            label: "Drag & Drop · Pengelompokan",
+            prompt: "Seret (atau klik) setiap kartu ke kolom Kredibel atau Perlu diwaspadai.",
+            categories: ["Kredibel", "Perlu diwaspadai"],
+            items: [
+              { id: "q2_g1", text: "Situs kesehatan resmi yang menyebut hal itu aman jika dalam batas wajar, lengkap dengan rujukan", category: "Kredibel" },
+              { id: "q2_g2", text: "Laporan statistik lembaga resmi dengan sumber dan metode yang jelas", category: "Kredibel" },
+              { id: "q2_g3", text: "Pengumuman di akun resmi sekolah", category: "Kredibel" },
+              { id: "q2_g4", text: "Pesan berantai tanpa nama pengirim dan tanpa sumber instansi", category: "Perlu diwaspadai" },
+              { id: "q2_g5", text: "Video tanpa logo pembuat dan tanpa sumber data yang jelas", category: "Perlu diwaspadai" },
+              { id: "q2_g6", text: "Berita berjudul bombastis yang isinya hanya promosi tanpa data", category: "Perlu diwaspadai" }
+            ]
+          },
+          {
+            type: "order",
+            label: "Mengurutkan",
+            prompt: "Urutkan alur pembuatan dan penyebaran konten kampanye berikut dari awal hingga akhir.",
+            correctOrder: [
+              "Menentukan tujuan dan mengenali karakteristik audiens",
+              "Merancang konten (bahasa, visual, hierarki, subtitle atau alt text)",
+              "Memeriksa mutu konten dan meminta izin sebelum dipublikasikan",
+              "Memilih platform yang sesuai lalu mempublikasikan",
+              "Mengevaluasi efektivitas dari tindakan nyata audiens"
+            ]
+          }
+        ]
+      },
+      7: {
+        questKey: "q3",
+        badge: "STAGE 7 · QUEST 3",
+        title: "Quest 3: Analisis Data",
+        questions: [
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Dalam tabel data sekolah terdapat kolom \"Nomor Induk Siswa (NIS)\" yang berisi angka seperti 20260123. Dilihat dari karakteristiknya untuk kebutuhan analisis, NIS termasuk jenis data ....",
+            options: [
+              { key: "A", text: "sekunder yang diperoleh melalui sistem komputer" },
+              { key: "B", text: "numerik kontinu yang dapat dihitung nilai rata-ratanya" },
+              { key: "C", text: "kategorikal yang tidak dioperasikan secara matematis" },
+              { key: "D", text: "primer yang perlu dibersihkan karena jumlah digitnya" },
+              { key: "E", text: "numerik diskrit yang dapat memiliki nilai pecahan tertentu" }
+            ],
+            answer: "C"
+          },
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Perhatikan tabel kehadiran murid berikut! Prinsip kualitas data yang dilanggar oleh data Dito adalah ....",
+            extraHtml: TABLE_KEHADIRAN_HTML,
+            options: [
+              { key: "A", text: "unique (unik), tidak ada data yang tercatat berulang" },
+              { key: "B", text: "consistent (konsisten), keseragaman format dan isi data" },
+              { key: "C", text: "complete (lengkap), ketersediaan seluruh data yang dibutuhkan" },
+              { key: "D", text: "accurate (akurat), kesesuaian data dengan kondisi sebenarnya" },
+              { key: "E", text: "valid (valid), kesesuaian data dengan aturan yang berlaku" }
+            ],
+            answer: "E"
+          },
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Berdasarkan tabel transaksi kantin berikut (baris 1 adalah judul kolom), rumus yang tepat untuk menghitung banyaknya transaksi dengan kategori \"Minuman\" adalah ....",
+            extraHtml: TABLE_KANTIN_HTML,
+            options: [
+              { key: "A", text: "=SUMIF(D2:D11,\"Minuman\",E2:E11)" },
+              { key: "B", text: "=COUNT(D2:D11)" },
+              { key: "C", text: "=SUM(E2:E11)" },
+              { key: "D", text: "=COUNTIF(D2:D11,\"Minuman\")" },
+              { key: "E", text: "=AVERAGE(E2:E11)" }
+            ],
+            answer: "D"
+          },
+          {
+            type: "mc",
+            label: "Pilihan Ganda",
+            prompt: "Sebuah grafik batang membandingkan nilai rata-rata dua kelas (XI-A = 88 dan XI-B = 90). Agar grafik baik dan tidak menyesatkan, hal yang perlu dilakukan adalah ....",
+            options: [
+              { key: "A", text: "menghilangkan angka nol pada sumbu Y agar selisih tampak jelas" },
+              { key: "B", text: "memakai efek 3D yang tebal agar tampil estetis" },
+              { key: "C", text: "memberi judul grafik, label sumbu, dan satuan angka yang jelas" },
+              { key: "D", text: "memakai sebanyak mungkin warna agar menarik" },
+              { key: "E", text: "menghapus keterangan sumbu agar grafik terlihat bersih" }
+            ],
+            answer: "C"
+          },
+          {
+            type: "tf",
+            label: "Benar / Salah",
+            prompt: "IPM memakai data statistik jumlah penduduk dari situs Badan Pusat Statistik (BPS) untuk menganalisis potensi audiens kegiatan bakti sosial. Data tersebut tergolong data sekunder.",
+            answer: true
+          },
+          {
+            type: "tf",
+            label: "Benar / Salah",
+            prompt: "Saat data cleaning, nilai kosong (missing value) pada kolom Usia boleh langsung diisi dengan rata-rata atau perkiraan tanpa mempertimbangkan karakteristik data.",
+            answer: false
+          },
+          {
+            type: "match",
+            label: "Menjodohkan",
+            prompt: "Pasangkan fitur atau rumus spreadsheet dengan kegunaannya yang tepat.",
+            pairs: [
+              { left: "Filter", right: "Menampilkan hanya transaksi kategori \"Makanan\" tanpa mengubah urutan data lain" },
+              { left: "COUNTIF", right: "Menghitung banyaknya data yang memenuhi kriteria tertentu" },
+              { left: "SUMIF", right: "Menjumlahkan nilai yang memenuhi kriteria tertentu" },
+              { left: "PivotTable", right: "Meringkas dan mengelompokkan data untuk menemukan pola informasi" },
+              { left: "=E2*F2", right: "Menghitung total penjualan pada satu transaksi" }
+            ]
+          },
+          {
+            type: "slots",
+            label: "Drag & Drop · Pengelompokan",
+            prompt: "Seret (atau klik) nama jenis grafik ke kebutuhan penyajian data yang paling tepat.",
+            slots: [
+              { prompt: "Perkembangan total sumbangan sosial dari Januari sampai Desember", answer: "Diagram garis (Line Chart)" },
+              { prompt: "Perbandingan total penjualan kategori Makanan dan Minuman", answer: "Diagram batang atau kolom (Bar/Column Chart)" },
+              { prompt: "Proporsi kontribusi tiap kelas terhadap total sampah plastik (100%)", answer: "Diagram lingkaran (Pie Chart)" }
+            ],
+            bank: [
+              "Diagram garis (Line Chart)",
+              "Diagram batang atau kolom (Bar/Column Chart)",
+              "Diagram lingkaran (Pie Chart)"
+            ]
+          },
+          {
+            type: "slots",
+            label: "Drag & Drop · Data Detective",
+            prompt: "Sebagai \"Data Detective\", seret (atau klik) label masalah ke temuan yang tepat pada tabel survei kebiasaan membaca berikut.",
+            extraHtml: TABLE_SURVEI_HTML,
+            slots: [
+              { prompt: "Baris Raka tercatat dua kali dengan isi sama persis", answer: "Data ganda (tidak unik)" },
+              { prompt: "Kelas Salsa ditulis \"11 A\", berbeda dari penulisan \"XI-A\" dan \"XI-B\"", answer: "Format tidak konsisten" },
+              { prompt: "Usia Salsa hanya berisi tanda \"-\"", answer: "Data kosong (tidak lengkap)" }
+            ],
+            bank: [
+              "Data ganda (tidak unik)",
+              "Format tidak konsisten",
+              "Data kosong (tidak lengkap)",
+              "Nilai di luar rentang (tidak valid)"
+            ]
+          },
+          {
+            type: "order",
+            label: "Mengurutkan",
+            prompt: "Urutkan alur analisis data penjualan kantin dengan spreadsheet dari langkah pertama hingga terakhir.",
+            correctOrder: [
+              "Memasukkan data mentah transaksi ke spreadsheet",
+              "Membersihkan data (data ganda, nilai kosong, format tidak seragam)",
+              "Menghitung total penjualan tiap transaksi dengan rumus",
+              "Meringkas total per kategori dengan SUMIF atau PivotTable",
+              "Memvisualisasikan hasil dengan grafik yang berjudul dan berlabel sumbu"
+            ]
+          }
+        ]
+      }
+    };
+
+    // =========================================================================
+    // UTILITAS SHUFFLE
+    // =========================================================================
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    // =========================================================================
+    // RENDER PETA UTAMA & SHAPE STAGE YANG BISA DIKLIK
+    // =========================================================================
+    function getNextUnlockedStage() {
+      for (let i = 1; i <= 8; i++) {
+        if (!gameState.completedStages.includes(i)) return i;
+      }
+      return 8;
+    }
+
+    function renderMap() {
+      const layer = document.getElementById("stages-layer");
+      layer.innerHTML = "";
+      const nextStage = getNextUnlockedStage();
+
+      // Update HUD
+      document.getElementById("hud-name").textContent = gameState.student.nama
+        ? `${gameState.student.nama}${gameState.student.kelas ? " · " + gameState.student.kelas : ""}`
+        : "Petualang Baru";
+      document.getElementById("hud-progress").textContent = `Progress: ${gameState.completedStages.length} / 8 Stage`;
+
+      STAGES_CONFIG.forEach((st) => {
+        const isCompleted = gameState.completedStages.includes(st.id);
+        const isActive = !isCompleted && st.id === nextStage;
+        const isLocked = !isCompleted && st.id > nextStage;
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `stage-node ${isCompleted ? "completed" : isActive ? "active" : "locked"}`;
+        btn.style.left = `${st.left}%`;
+        btn.style.top = `${st.top}%`;
+        btn.style.width = `${st.width}%`;
+        btn.style.height = `${st.height}%`;
+        btn.setAttribute("aria-label", `Stage ${st.id}: ${st.name}`);
+
+        let pillHtml = "";
+        if (isCompleted) {
+          pillHtml = `<span class="stage-status-pill"><i class="fa-solid fa-check"></i> SELESAI</span>`;
+        } else if (isActive) {
+          pillHtml = `<span class="stage-status-pill"><i class="fa-solid fa-play"></i> MULAI</span>`;
+        } else {
+          pillHtml = `<span class="stage-status-pill"><i class="fa-solid fa-lock"></i> TERKUNCI</span>`;
+        }
+
+        btn.innerHTML = `
+          <div class="fallback-label">
+            <div class="text-amber-300 font-extrabold"><i class="fa-solid ${st.icon} mr-1"></i>Stage ${st.id}</div>
+            <div>${st.name}</div>
+          </div>
+          ${pillHtml}
+        `;
+
+        if (isActive) {
+          btn.addEventListener("click", () => {
+            initAudioOnFirstInteraction();
+            openStage(st.id);
+          });
+        } else if (isLocked) {
+          btn.addEventListener("click", () => {
+            initAudioOnFirstInteraction();
+            showToast(`Selesaikan Stage ${nextStage} terlebih dahulu untuk membuka Stage ${st.id}!`, "warning");
+          });
+        }
+
+        layer.appendChild(btn);
+      });
+    }
+
+    // =========================================================================
+    // NAVIGASI STAGE
+    // =========================================================================
+    function openStage(stageId) {
+      playTransitionSound();
+      const overlay = document.getElementById("stage-overlay");
+      overlay.classList.add("show");
+
+      if (stageId === 1) {
+        renderStage1();
+      } else if (stageId === 2 || stageId === 4 || stageId === 6) {
+        renderMaterialStage(stageId, 0);
+      } else if (stageId === 3 || stageId === 5 || stageId === 7) {
+        startQuest(stageId);
+      } else if (stageId === 8) {
+        renderStage8();
+      }
+    }
+
+    function completeStageAndReturn(stageId) {
+      if (!gameState.completedStages.includes(stageId)) {
+        gameState.completedStages.push(stageId);
+      }
+      playTransitionSound();
+      document.getElementById("stage-overlay").classList.remove("show");
+      renderMap();
+      if (stageId < 8) {
+        showToast(`Stage ${stageId} selesai! Lanjut ke Stage ${stageId + 1}.`, "success");
+      }
+    }
+
+    // =========================================================================
+    // STAGE 1: FORM IDENTITAS & KETERANGAN PENGERJAAN
+    // =========================================================================
+    function renderStage1() {
+      document.getElementById("modal-badge").textContent = "STAGE 1 · START";
+      document.getElementById("modal-title").textContent = "Identitas Petualang & Pengantar Misi";
+      document.getElementById("modal-right-info").innerHTML = "";
+
+      document.getElementById("modal-body").innerHTML = `
+        <div class="grid md:grid-cols-2 gap-5 h-full items-center">
+          <!-- Form Identitas -->
+          <form id="identity-form" class="space-y-4 bg-slate-900/75 border border-amber-400/35 rounded-2xl p-5 shadow-xl">
+            <h3 class="font-fantasy text-lg font-bold text-amber-300 flex items-center gap-2">
+              <i class="fa-solid fa-scroll"></i> Daftar Identitas Siswa
+            </h3>
+
+            <div>
+              <label class="block text-xs font-bold text-amber-200 mb-1.5">Nama Lengkap <span class="text-rose-400">*</span></label>
+              <input id="input-nama" type="text" required placeholder="Contoh: Biaa Karina"
+                value="${gameState.student.nama}"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-600 focus:border-amber-400 focus:outline-none text-sm text-white placeholder-slate-500" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-amber-200 mb-1.5">Kelas <span class="text-rose-400">*</span></label>
+              <input id="input-kelas" type="text" required placeholder="Contoh: XI-3"
+                value="${gameState.student.kelas}"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-600 focus:border-amber-400 focus:outline-none text-sm text-white placeholder-slate-500" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-amber-200 mb-1.5">Keterangan Pengerjaan <span class="text-rose-400">*</span></label>
+              <select id="input-ket-select" onchange="toggleCustomKet(this.value)"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950/90 border border-slate-600 focus:border-amber-400 focus:outline-none text-sm text-white">
+                <option value="Remidi Informatika XI (Percobaan 1)">Remidi Informatika XI (Percobaan 1)</option>
+                <option value="Remidi Informatika XI (Percobaan 2)">Remidi Informatika XI (Percobaan 2)</option>
+                <option value="Latihan Mandiri">Latihan Mandiri</option>
+                <option value="Lainnya">Lainnya (tulis sendiri)...</option>
+              </select>
+              <input id="input-ket-custom" type="text" placeholder="Tulis keterangan pengerjaan..."
+                class="hidden mt-2 w-full px-3.5 py-2 rounded-xl bg-slate-950/90 border border-slate-600 focus:border-amber-400 focus:outline-none text-sm text-white" />
+            </div>
+          </form>
+
+          <!-- Pengantar Misi -->
+          <div class="space-y-3.5 bg-indigo-950/50 border border-indigo-400/30 rounded-2xl p-5 text-xs sm:text-sm text-slate-200">
+            <h3 class="font-fantasy text-lg font-bold text-amber-300 flex items-center gap-2">
+              <i class="fa-solid fa-compass"></i> Aturan Petualangan
+            </h3>
+            <ul class="space-y-2.5">
+              <li class="flex gap-2.5">
+                <i class="fa-solid fa-star text-amber-400 mt-1"></i>
+                <span>Selesaikan <strong>8 Stage</strong> secara berurutan: 3 Stage Materi (Stage 2, 4, 6) dan 3 Stage Quest (Stage 3, 5, 7).</span>
+              </li>
+              <li class="flex gap-2.5">
+                <i class="fa-solid fa-lock text-emerald-400 mt-1"></i>
+                <span>Setelah menyelesaikan satu stage, kamu akan kembali ke peta utama dan stage tersebut <strong>berubah warna menjadi hijau</strong> serta tidak dapat diklik lagi.</span>
+              </li>
+              <li class="flex gap-2.5">
+                <i class="fa-solid fa-trophy text-amber-400 mt-1"></i>
+                <span>Di <strong>Stage 8 (Finish)</strong>, nilai akhirmu akan ditampilkan dan otomatis dikirim ke Google Spreadsheet. Jika nilai belum <strong>100</strong>, kamu dapat mengulangi misi!</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("modal-footer").innerHTML = `
+        <span class="text-xs text-slate-400"><i class="fa-solid fa-circle-info mr-1"></i>Pastikan nama lengkap sudah benar.</span>
+        <button onclick="submitStage1()" class="btn-gold px-6 py-2.5 rounded-xl text-sm flex items-center gap-2">
+          <span>Simpan & Mulai Misi</span>
+          <i class="fa-solid fa-arrow-right"></i>
+        </button>
+      `;
+    }
+
+    function toggleCustomKet(val) {
+      const customInput = document.getElementById("input-ket-custom");
+      if (val === "Lainnya") {
+        customInput.classList.remove("hidden");
+        customInput.focus();
+      } else {
+        customInput.classList.add("hidden");
+      }
+    }
+
+    function submitStage1() {
+      const nama = document.getElementById("input-nama").value.trim();
+      const kelas = document.getElementById("input-kelas").value.trim();
+      const ketSelect = document.getElementById("input-ket-select").value;
+      const ketCustom = document.getElementById("input-ket-custom").value.trim();
+      const keterangan = ketSelect === "Lainnya" ? ketCustom : ketSelect;
+
+      if (!nama) {
+        showToast("Nama Lengkap wajib diisi!", "warning");
+        return;
+      }
+      if (!kelas) {
+        showToast("Kelas wajib diisi!", "warning");
+        return;
+      }
+      if (!keterangan) {
+        showToast("Keterangan pengerjaan wajib diisi!", "warning");
+        return;
+      }
+
+      gameState.student = { nama, kelas, keterangan };
+      completeStageAndReturn(1);
+    }
+
+    // =========================================================================
+    // STAGE 2, 4, 6: MATERI PEMBELAJARAN
+    // =========================================================================
+    function renderMaterialStage(stageId, activeTabIdx = 0) {
+      const mat = MATERIALS[stageId];
+      document.getElementById("modal-badge").textContent = mat.badge;
+      document.getElementById("modal-title").textContent = mat.title;
+      document.getElementById("modal-right-info").innerHTML = `
+        <span class="hidden md:inline text-xs text-slate-400">${mat.subtitle}</span>
+      `;
+
+      const tabsHtml = mat.tabs.map((t, idx) => `
+        <button onclick="renderMaterialStage(${stageId}, ${idx})"
+          class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition ${
+            idx === activeTabIdx
+              ? "bg-amber-400 text-slate-950 shadow-md"
+              : "bg-slate-800/80 text-slate-300 hover:bg-slate-700"
+          }">
+          ${t.label}
+        </button>
+      `).join("");
+
+      document.getElementById("modal-body").innerHTML = `
+        <div class="space-y-4">
+          <div class="flex flex-wrap gap-2 pb-2 border-b border-slate-700/80">
+            ${tabsHtml}
+          </div>
+          <div>${mat.tabs[activeTabIdx].html}</div>
+        </div>
+      `;
+
+      const isLastTab = activeTabIdx === mat.tabs.length - 1;
+      document.getElementById("modal-footer").innerHTML = `
+        <div class="flex items-center gap-2">
+          ${activeTabIdx > 0 ? `<button onclick="renderMaterialStage(${stageId}, ${activeTabIdx - 1})" class="btn-indigo px-4 py-2 rounded-xl text-xs sm:text-sm"><i class="fa-solid fa-chevron-left mr-1"></i>Sebelumnya</button>` : `<span class="text-xs text-slate-400">Pelajari seluruh bagian materi sebelum lanjut ke Quest.</span>`}
+        </div>
+        <div class="flex items-center gap-2">
+          ${!isLastTab
+            ? `<button onclick="renderMaterialStage(${stageId}, ${activeTabIdx + 1})" class="btn-gold px-5 py-2 rounded-xl text-xs sm:text-sm">Bagian Berikutnya <i class="fa-solid fa-chevron-right ml-1"></i></button>`
+            : `<button onclick="completeStageAndReturn(${stageId})" class="btn-emerald px-5 py-2 rounded-xl text-xs sm:text-sm"><i class="fa-solid fa-check-double mr-1.5"></i>Selesai Membaca & Kembali ke Peta</button>`
+          }
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // STAGE 3, 5, 7: ENGINE QUEST INTERAKTIF (10 SOAL PER QUEST)
+    // =========================================================================
+    let selectedChipText = null; // untuk mode klik-untuk-menempatkan pada layar sentuh/mouse
+
+    function startQuest(stageId) {
+      const qData = QUESTS[stageId];
+      // Inisialisasi jawaban default untuk setiap soal
+      const answers = qData.questions.map((q) => {
+        if (q.type === "mc") {
+          return {
+            shuffledOptions: shuffleArray(q.options),
+            selectedKey: null
+          };
+        }
+        if (q.type === "tf") return null;
+        if (q.type === "match") {
+          return {
+            rightOptions: shuffleArray(q.pairs.map((p) => p.right)),
+            mapping: {} // leftText -> rightText
+          };
+        }
+        if (q.type === "cloze") {
+          return {
+            bank: shuffleArray(q.bank),
+            filled: q.blanks.map(() => null)
+          };
+        }
+        if (q.type === "group") {
+          return {
+            shuffledItems: shuffleArray(q.items),
+            assigned: {} // item.id -> categoryName
+          };
+        }
+        if (q.type === "slots") {
+          return {
+            bank: shuffleArray(q.bank),
+            filled: q.slots.map(() => null)
+          };
+        }
+        if (q.type === "order") {
+          let shuffled = shuffleArray(q.correctOrder);
+          // Pastikan urutan awal tidak kebetulan sama persis dengan kunci
+          if (shuffled.every((v, i) => v === q.correctOrder[i])) {
+            shuffled.reverse();
+          }
+          return shuffled;
+        }
+        return null;
+      });
+
+      activeQuest = {
+        stageId,
+        questKey: qData.questKey,
+        badge: qData.badge,
+        title: qData.title,
+        questions: qData.questions,
+        currentIdx: 0,
+        answers
+      };
+      selectedChipText = null;
+      renderQuestQuestion();
+    }
+
+    function isQuestionAnswered(idx) {
+      const q = activeQuest.questions[idx];
+      const ans = activeQuest.answers[idx];
+      if (q.type === "mc") return ans.selectedKey !== null;
+      if (q.type === "tf") return ans !== null;
+      if (q.type === "match") return Object.keys(ans.mapping).length === q.pairs.length;
+      if (q.type === "cloze") return ans.filled.every((v) => v !== null);
+      if (q.type === "group") return Object.keys(ans.assigned).length === q.items.length;
+      if (q.type === "slots") return ans.filled.every((v) => v !== null);
+      if (q.type === "order") return true; // selalu terisi urutan
+      return false;
+    }
+
+    function renderQuestQuestion() {
+      const idx = activeQuest.currentIdx;
+      const q = activeQuest.questions[idx];
+      const ans = activeQuest.answers[idx];
+
+      document.getElementById("modal-badge").textContent = activeQuest.badge;
+      document.getElementById("modal-title").textContent = activeQuest.title;
+
+      // Navigator Nomor Soal 1 - 10
+      const navDots = activeQuest.questions.map((_, i) => {
+        const done = isQuestionAnswered(i);
+        const current = i === idx;
+        return `
+          <button onclick="goToQuestion(${i})"
+            class="w-7 h-7 rounded-lg text-xs font-extrabold transition ${
+              current
+                ? "bg-amber-400 text-slate-950 ring-2 ring-amber-200"
+                : done
+                  ? "bg-emerald-600/85 text-white hover:bg-emerald-500"
+                  : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+            }">
+            ${i + 1}
+          </button>
+        `;
+      }).join("");
+
+      document.getElementById("modal-right-info").innerHTML = `
+        <span class="text-xs font-bold text-amber-300 bg-amber-500/15 border border-amber-400/40 px-2.5 py-1 rounded-lg">
+          Soal ${idx + 1} / ${activeQuest.questions.length}
+        </span>
+      `;
+
+      let contentHtml = `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-700/70">
+            <span class="text-xs font-bold uppercase tracking-wider text-sky-300 bg-sky-500/15 border border-sky-400/30 px-2.5 py-1 rounded-md">
+              ${q.label}
+            </span>
+            <div class="flex flex-wrap gap-1.5">${navDots}</div>
+          </div>
+
+          <div class="text-sm sm:text-base font-semibold text-slate-100 leading-relaxed">
+            ${q.prompt}
+          </div>
+          ${q.extraHtml || ""}
+      `;
+
+      // 1. PILIHAN GANDA (Opsi acak tanpa huruf A, B, C, D, E)
+      if (q.type === "mc") {
+        contentHtml += `<div class="space-y-2.5">`;
+        ans.shuffledOptions.forEach((opt) => {
+          const selected = ans.selectedKey === opt.key;
+          contentHtml += `
+            <button onclick="selectMC('${opt.key}')"
+              class="w-full text-left p-3 sm:p-3.5 rounded-xl border transition flex items-center gap-3 ${
+                selected
+                  ? "bg-amber-500/20 border-amber-400 text-amber-100 shadow-md"
+                  : "bg-slate-900/70 border-slate-700 hover:border-slate-500 text-slate-200"
+              }">
+              <span class="w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                selected ? "bg-amber-400 text-slate-950" : "bg-slate-800 text-slate-400 border border-slate-600"
+              }">
+                <i class="fa-solid ${selected ? "fa-check text-xs" : "fa-circle text-[7px]"}"></i>
+              </span>
+              <span class="text-xs sm:text-sm leading-relaxed">${opt.text}</span>
+            </button>
+          `;
+        });
+        contentHtml += `</div>`;
+      }
+
+      // 2. BENAR / SALAH
+      else if (q.type === "tf") {
+        contentHtml += `
+          <div class="grid grid-cols-2 gap-4 pt-2">
+            <button onclick="selectTF(true)"
+              class="p-5 rounded-2xl border-2 font-bold text-base sm:text-lg transition flex flex-col items-center gap-2 ${
+                ans === true
+                  ? "bg-emerald-500/25 border-emerald-400 text-emerald-200 shadow-lg"
+                  : "bg-slate-900/70 border-slate-700 hover:border-emerald-500/60 text-slate-200"
+              }">
+              <i class="fa-solid fa-circle-check text-2xl text-emerald-400"></i>
+              <span>BENAR</span>
+            </button>
+            <button onclick="selectTF(false)"
+              class="p-5 rounded-2xl border-2 font-bold text-base sm:text-lg transition flex flex-col items-center gap-2 ${
+                ans === false
+                  ? "bg-rose-500/25 border-rose-400 text-rose-200 shadow-lg"
+                  : "bg-slate-900/70 border-slate-700 hover:border-rose-500/60 text-slate-200"
+              }">
+              <i class="fa-solid fa-circle-xmark text-2xl text-rose-400"></i>
+              <span>SALAH</span>
+            </button>
+          </div>
+        `;
+      }
+
+      // 3. MENJODOHKAN
+      else if (q.type === "match") {
+        contentHtml += `<div class="space-y-2.5">`;
+        q.pairs.forEach((p, pIdx) => {
+          const currentVal = ans.mapping[p.left] || "";
+          const optionsHtml = ans.rightOptions.map((rOpt) => `
+            <option value="${escapeAttr(rOpt)}" ${currentVal === rOpt ? "selected" : ""}>${rOpt}</option>
+          `).join("");
+
+          contentHtml += `
+            <div class="grid md:grid-cols-12 gap-2 items-center bg-slate-900/75 border border-slate-700 rounded-xl p-3">
+              <div class="md:col-span-5 text-xs sm:text-sm font-bold text-amber-200 flex items-center gap-2">
+                <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs flex items-center justify-center shrink-0">${pIdx + 1}</span>
+                <span>${p.left}</span>
+              </div>
+              <div class="md:col-span-1 text-center text-amber-400 hidden md:block">
+                <i class="fa-solid fa-arrows-left-right"></i>
+              </div>
+              <div class="md:col-span-6">
+                <select onchange="updateMatch(${pIdx}, this.value)"
+                  class="w-full px-3 py-2 rounded-lg bg-slate-950 border ${currentVal ? "border-emerald-400/70 text-emerald-200" : "border-slate-600 text-slate-300"} text-xs sm:text-sm focus:outline-none focus:border-amber-400">
+                  <option value="">-- Pilih pasangan yang tepat --</option>
+                  ${optionsHtml}
+                </select>
+              </div>
+            </div>
+          `;
+        });
+        contentHtml += `</div>`;
+      }
+
+      // 4. DRAG & DROP ISIAN RUMPANG (CLOZE)
+      else if (q.type === "cloze") {
+        const usedWords = ans.filled.filter(Boolean);
+        let paraHtml = "";
+        q.segments.forEach((seg, sIdx) => {
+          paraHtml += `<span>${seg}</span>`;
+          if (sIdx < q.blanks.length) {
+            const val = ans.filled[sIdx];
+            paraHtml += `
+              <span class="drop-zone inline-flex items-center gap-1.5 align-middle mx-1 my-1 px-3 py-1 rounded-lg border-2 border-dashed cursor-pointer text-xs sm:text-sm font-bold ${
+                val
+                  ? "bg-amber-500/25 border-amber-400 text-amber-200"
+                  : "bg-slate-950/80 border-slate-500 text-slate-400"
+              }"
+              ondragover="event.preventDefault(); this.classList.add('drag-over')"
+              ondragleave="this.classList.remove('drag-over')"
+              ondrop="handleClozeDrop(event, ${sIdx})"
+              onclick="handleClozeSlotClick(${sIdx})">
+                ${val ? `${val} <i class="fa-solid fa-xmark text-[10px] text-rose-300"></i>` : `[${sIdx + 1}] Taruh kata`}
+              </span>
+            `;
+          }
+        });
+
+        const bankHtml = ans.bank.map((word) => {
+          const isUsed = usedWords.includes(word);
+          const isSelected = selectedChipText === word;
+          return `
+            <div draggable="${!isUsed}"
+              ondragstart="handleDragStart(event, '${escapeAttr(word)}')"
+              onclick="selectChip('${escapeAttr(word)}', ${isUsed})"
+              class="draggable-chip px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border ${
+                isUsed
+                  ? "bg-slate-800/50 border-slate-700 text-slate-500 line-through opacity-50 cursor-not-allowed"
+                  : isSelected
+                    ? "bg-amber-400 border-amber-200 text-slate-950 ring-2 ring-amber-300"
+                    : "bg-indigo-900/70 border-indigo-400/50 text-indigo-100 hover:border-amber-400"
+              }">
+              <i class="fa-solid fa-grip-vertical mr-1.5 opacity-60"></i>${word}
+            </div>
+          `;
+        }).join("");
+
+        contentHtml += `
+          <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-700 text-sm sm:text-base leading-loose text-slate-100">
+            ${paraHtml}
+          </div>
+          <div class="p-3.5 rounded-xl bg-indigo-950/50 border border-indigo-400/30">
+            <div class="text-xs font-bold text-amber-300 mb-2"><i class="fa-solid fa-hand-pointer mr-1.5"></i>Bank Kata (Seret ke kotak kosong atau klik kata lalu klik kotak):</div>
+            <div class="flex flex-wrap gap-2">${bankHtml}</div>
+          </div>
+        `;
+      }
+
+      // 5. DRAG & DROP PENGELOMPOKAN (GROUP)
+      else if (q.type === "group") {
+        const unassigned = ans.shuffledItems.filter((it) => !ans.assigned[it.id]);
+
+        const poolHtml = unassigned.length === 0
+          ? `<div class="text-xs text-emerald-300 font-semibold"><i class="fa-solid fa-check-circle mr-1"></i>Semua kartu sudah dikelompokkan! Klik kartu di kategori jika ingin memindahkan.</div>`
+          : unassigned.map((it) => {
+              const isSelected = selectedChipText === it.id;
+              return `
+                <div draggable="true"
+                  ondragstart="handleDragStart(event, '${it.id}')"
+                  onclick="selectChip('${it.id}', false)"
+                  class="draggable-chip p-2.5 rounded-xl text-xs font-semibold border ${
+                    isSelected
+                      ? "bg-amber-400 text-slate-950 border-amber-200 ring-2 ring-amber-300"
+                      : "bg-slate-800/90 text-slate-100 border-slate-600 hover:border-amber-400"
+                  }">
+                  <i class="fa-solid fa-grip-vertical mr-1.5 opacity-60"></i>${it.text}
+                </div>
+              `;
+            }).join("");
+
+        const colsClass = q.categories.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3";
+        const zonesHtml = q.categories.map((cat) => {
+          const itemsInCat = ans.shuffledItems.filter((it) => ans.assigned[it.id] === cat);
+          const cardsHtml = itemsInCat.map((it) => `
+            <div onclick="unassignGroupItem(event, '${it.id}')" title="Klik untuk kembalikan kartu"
+              class="p-2 rounded-lg bg-amber-500/20 border border-amber-400/50 text-xs text-amber-100 cursor-pointer hover:bg-rose-500/25 hover:border-rose-400 transition flex items-start justify-between gap-2">
+              <span>${it.text}</span>
+              <i class="fa-solid fa-xmark text-rose-300 mt-0.5 shrink-0"></i>
+            </div>
+          `).join("");
+
+          return `
+            <div class="drop-zone p-3 rounded-xl bg-slate-900/80 border-2 border-dashed border-indigo-400/45 min-h-[120px] flex flex-col gap-2 cursor-pointer"
+              ondragover="event.preventDefault(); this.classList.add('drag-over')"
+              ondragleave="this.classList.remove('drag-over')"
+              ondrop="handleGroupDrop(event, '${escapeAttr(cat)}')"
+              onclick="handleGroupZoneClick('${escapeAttr(cat)}')">
+              <div class="text-xs sm:text-sm font-extrabold text-amber-300 text-center pb-1.5 border-b border-slate-700">
+                ${cat}
+              </div>
+              <div class="space-y-1.5 flex-1">
+                ${cardsHtml || `<div class="text-[11px] text-slate-500 text-center py-4">Taruh kartu di sini</div>`}
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        contentHtml += `
+          <div class="p-3 rounded-xl bg-indigo-950/50 border border-indigo-400/30">
+            <div class="text-xs font-bold text-amber-300 mb-2"><i class="fa-solid fa-layer-group mr-1.5"></i>Daftar Kartu (Seret ke kategori atau klik kartu lalu klik kategori):</div>
+            <div class="grid sm:grid-cols-2 gap-2">${poolHtml}</div>
+          </div>
+          <div class="grid ${colsClass} gap-3">${zonesHtml}</div>
+        `;
+      }
+
+      // 6. DRAG & DROP SLOT TARGET (QUEST 3 SOAL 8 & 9)
+      else if (q.type === "slots") {
+        const usedLabels = ans.filled.filter(Boolean);
+        const bankHtml = ans.bank.map((lbl) => {
+          const isUsed = usedLabels.includes(lbl);
+          const isSelected = selectedChipText === lbl;
+          return `
+            <div draggable="${!isUsed}"
+              ondragstart="handleDragStart(event, '${escapeAttr(lbl)}')"
+              onclick="selectChip('${escapeAttr(lbl)}', ${isUsed})"
+              class="draggable-chip px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border ${
+                isUsed
+                  ? "bg-slate-800/50 border-slate-700 text-slate-500 line-through opacity-50 cursor-not-allowed"
+                  : isSelected
+                    ? "bg-amber-400 border-amber-200 text-slate-950 ring-2 ring-amber-300"
+                    : "bg-indigo-900/70 border-indigo-400/50 text-indigo-100 hover:border-amber-400"
+              }">
+              <i class="fa-solid fa-grip-vertical mr-1.5 opacity-60"></i>${lbl}
+            </div>
+          `;
+        }).join("");
+
+        const slotsHtml = q.slots.map((sl, sIdx) => {
+          const val = ans.filled[sIdx];
+          return `
+            <div class="grid md:grid-cols-12 gap-2 items-center bg-slate-900/75 border border-slate-700 rounded-xl p-3">
+              <div class="md:col-span-7 text-xs sm:text-sm text-slate-100 font-medium">
+                <span class="text-amber-300 font-bold mr-1.5">${sIdx + 1}.</span>${sl.prompt}
+              </div>
+              <div class="md:col-span-5">
+                <div class="drop-zone p-2.5 rounded-xl border-2 border-dashed text-center text-xs sm:text-sm font-bold cursor-pointer ${
+                  val
+                    ? "bg-amber-500/20 border-amber-400 text-amber-200"
+                    : "bg-slate-950/80 border-slate-600 text-slate-400"
+                }"
+                ondragover="event.preventDefault(); this.classList.add('drag-over')"
+                ondragleave="this.classList.remove('drag-over')"
+                ondrop="handleSlotDrop(event, ${sIdx})"
+                onclick="handleSlotClick(${sIdx})">
+                  ${val ? `${val} <i class="fa-solid fa-xmark text-rose-300 ml-1"></i>` : "Seret / klik label di sini"}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        contentHtml += `
+          <div class="p-3 rounded-xl bg-indigo-950/50 border border-indigo-400/30">
+            <div class="text-xs font-bold text-amber-300 mb-2"><i class="fa-solid fa-tags mr-1.5"></i>Pilihan Label (Seret atau klik lalu pilih kotak):</div>
+            <div class="flex flex-wrap gap-2">${bankHtml}</div>
+          </div>
+          <div class="space-y-2.5">${slotsHtml}</div>
+        `;
+      }
+
+      // 7. MENGURUTKAN (ORDER)
+      else if (q.type === "order") {
+        contentHtml += `<div class="space-y-2">`;
+        ans.forEach((stepText, sIdx) => {
+          contentHtml += `
+            <div draggable="true"
+              ondragstart="handleDragStart(event, '${sIdx}')"
+              ondragover="event.preventDefault(); this.classList.add('drag-over')"
+              ondragleave="this.classList.remove('drag-over')"
+              ondrop="handleOrderDrop(event, ${sIdx})"
+              class="drop-zone flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-900/80 border border-slate-700 hover:border-amber-400/60 transition">
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 font-extrabold text-xs flex items-center justify-center shrink-0">
+                  ${sIdx + 1}
+                </span>
+                <span class="text-xs sm:text-sm text-slate-100 font-medium">${stepText}</span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="moveOrder(${sIdx}, -1)" ${sIdx === 0 ? "disabled" : ""}
+                  class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-indigo-600 disabled:opacity-30 text-slate-200 text-xs transition">
+                  <i class="fa-solid fa-arrow-up"></i>
+                </button>
+                <button onclick="moveOrder(${sIdx}, 1)" ${sIdx === ans.length - 1 ? "disabled" : ""}
+                  class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-indigo-600 disabled:opacity-30 text-slate-200 text-xs transition">
+                  <i class="fa-solid fa-arrow-down"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        });
+        contentHtml += `</div>`;
+      }
+
+      contentHtml += `</div>`;
+      document.getElementById("modal-body").innerHTML = contentHtml;
+
+      // Footer Navigasi Soal
+      const isLast = idx === activeQuest.questions.length - 1;
+      const answeredCount = activeQuest.questions.filter((_, i) => isQuestionAnswered(i)).length;
+
+      document.getElementById("modal-footer").innerHTML = `
+        <button onclick="goToQuestion(${idx - 1})" ${idx === 0 ? "disabled" : ""}
+          class="btn-indigo px-4 py-2 rounded-xl text-xs sm:text-sm disabled:opacity-40">
+          <i class="fa-solid fa-chevron-left mr-1"></i>Sebelumnya
+        </button>
+        <div class="text-xs text-slate-400 hidden sm:block">Terjawab: <strong class="text-amber-300">${answeredCount} / ${activeQuest.questions.length}</strong></div>
+        ${!isLast
+          ? `<button onclick="goToQuestion(${idx + 1})" class="btn-gold px-5 py-2 rounded-xl text-xs sm:text-sm">Selanjutnya <i class="fa-solid fa-chevron-right ml-1"></i></button>`
+          : `<button onclick="confirmFinishQuest()" class="btn-emerald px-5 py-2 rounded-xl text-xs sm:text-sm"><i class="fa-solid fa-paper-plane mr-1.5"></i>Selesaikan Quest</button>`
+        }
+      `;
+    }
+
+    // Helper Escape Attribute
+    function escapeAttr(str) {
+      return String(str).replace(/'/g, "\\'").replace(/"/g, "&quot;");
+    }
+
+    // Handler Interaksi Soal
+    function goToQuestion(newIdx) {
+      if (newIdx < 0 || newIdx >= activeQuest.questions.length) return;
+      selectedChipText = null;
+      activeQuest.currentIdx = newIdx;
+      renderQuestQuestion();
+    }
+
+    function selectMC(key) {
+      activeQuest.answers[activeQuest.currentIdx].selectedKey = key;
+      renderQuestQuestion();
+    }
+
+    function selectTF(val) {
+      activeQuest.answers[activeQuest.currentIdx] = val;
+      renderQuestQuestion();
+    }
+
+    function updateMatch(pairIdx, selectedRight) {
+      const q = activeQuest.questions[activeQuest.currentIdx];
+      const ans = activeQuest.answers[activeQuest.currentIdx];
+      const leftKey = q.pairs[pairIdx].left;
+      if (selectedRight) {
+        ans.mapping[leftKey] = selectedRight;
+      } else {
+        delete ans.mapping[leftKey];
+      }
+      renderQuestQuestion();
+    }
+
+    function handleDragStart(e, payload) {
+      e.dataTransfer.setData("text/plain", payload);
+    }
+
+    function selectChip(payload, isUsed) {
+      if (isUsed) return;
+      selectedChipText = selectedChipText === payload ? null : payload;
+      renderQuestQuestion();
+    }
+
+    function handleClozeDrop(e, slotIdx) {
+      e.preventDefault();
+      const word = e.dataTransfer.getData("text/plain");
+      if (!word) return;
+      const ans = activeQuest.answers[activeQuest.currentIdx];
+      // Hapus jika kata sudah ada di slot lain
+      ans.filled = ans.filled.map((w) => (w === word ? null : w));
+      ans.filled[slotIdx] = word;
+      selectedChipText = null;
+      renderQuestQuestion();
+    }
+
+    function handleClozeSlotClick(slotIdx) {
+      const ans = activeQuest.answers[activeQuest.currentIdx];
+      if (selectedChipText) {
+        ans.filled = ans.filled.map((w) => (w === selectedChipText ? null : w));
+        ans.filled[slotIdx] = selectedChipText;
+        selectedChipText = null;
+        renderQuestQuestion();
+      } else if (ans.filled[slotIdx]) {
+        ans.filled[slotIdx] = null;
+        renderQuestQuestion();
+      }
+    }
+
+    function handleGroupDrop(e, category) {
+      e.preventDefault();
+      const itemId = e.dataTransfer.getData("text/plain");
+      if (!itemId) return;
+      activeQuest.answers[activeQuest.currentIdx].assigned[itemId] = category;
+      selectedChipText = null;
+      renderQuestQuestion();
+    }
+
+    function handleGroupZoneClick(category) {
+      if (!selectedChipText) return;
+      activeQuest.answers[activeQuest.currentIdx].assigned[selectedChipText] = category;
+      selectedChipText = null;
+      renderQuestQuestion();
+    }
+
+    function unassignGroupItem(e, itemId) {
+      e.stopPropagation();
+      delete activeQuest.answers[activeQuest.currentIdx].assigned[itemId];
+      renderQuestQuestion();
+    }
+
+    function handleSlotDrop(e, slotIdx) {
+      e.preventDefault();
+      const label = e.dataTransfer.getData("text/plain");
+      if (!label) return;
+      const ans = activeQuest.answers[activeQuest.currentIdx];
+      ans.filled = ans.filled.map((w) => (w === label ? null : w));
+      ans.filled[slotIdx] = label;
+      selectedChipText = null;
+      renderQuestQuestion();
+    }
+
+    function handleSlotClick(slotIdx) {
+      const ans = activeQuest.answers[activeQuest.currentIdx];
+      if (selectedChipText) {
+        ans.filled = ans.filled.map((w) => (w === selectedChipText ? null : w));
+        ans.filled[slotIdx] = selectedChipText;
+        selectedChipText = null;
+        renderQuestQuestion();
+      } else if (ans.filled[slotIdx]) {
+        ans.filled[slotIdx] = null;
+        renderQuestQuestion();
+      }
+    }
+
+    function moveOrder(idx, delta) {
+      const arr = activeQuest.answers[activeQuest.currentIdx];
+      const target = idx + delta;
+      if (target < 0 || target >= arr.length) return;
+      [arr[idx], arr[target]] = [arr[target], arr[idx]];
+      renderQuestQuestion();
+    }
+
+    function handleOrderDrop(e, targetIdx) {
+      e.preventDefault();
+      const fromIdx = parseInt(e.dataTransfer.getData("text/plain"), 10);
+      if (isNaN(fromIdx) || fromIdx === targetIdx) return;
+      const arr = activeQuest.answers[activeQuest.currentIdx];
+      const [moved] = arr.splice(fromIdx, 1);
+      arr.splice(targetIdx, 0, moved);
+      renderQuestQuestion();
+    }
+
+    // =========================================================================
+    // PENILAIAN QUEST
+    // =========================================================================
+    function confirmFinishQuest() {
+      const unanswered = activeQuest.questions.filter((_, i) => !isQuestionAnswered(i)).length;
+      const msg = unanswered > 0
+        ? `Masih ada ${unanswered} soal yang belum lengkap. Yakin ingin menyelesaikan Quest ini? Stage yang selesai tidak dapat dibuka lagi.`
+        : `Semua soal telah dijawab! Yakin ingin mengumpulkan jawaban Quest ini?`;
+
+      openConfirm("Kumpulkan Quest?", msg, finishActiveQuest);
+    }
+
+    function calculateQuestScore() {
+      let totalPoints = 0;
+      const maxPerQuestion = 10; // 10 soal x 10 poin = 100
+      const details = [];
+
+      activeQuest.questions.forEach((q, idx) => {
+        const ans = activeQuest.answers[idx];
+        let correctCount = 0;
+        let totalSubItems = 1;
+
+        if (q.type === "mc") {
+          totalSubItems = 1;
+          if (ans.selectedKey === q.answer) correctCount = 1;
+        } else if (q.type === "tf") {
+          totalSubItems = 1;
+          if (ans === q.answer) correctCount = 1;
+        } else if (q.type === "match") {
+          totalSubItems = q.pairs.length;
+          q.pairs.forEach((p) => {
+            if (ans.mapping[p.left] === p.right) correctCount++;
+          });
+        } else if (q.type === "cloze") {
+          totalSubItems = q.blanks.length;
+          q.blanks.forEach((b, i) => {
+            if (ans.filled[i] === b) correctCount++;
+          });
+        } else if (q.type === "group") {
+          totalSubItems = q.items.length;
+          q.items.forEach((it) => {
+            if (ans.assigned[it.id] === it.category) correctCount++;
+          });
+        } else if (q.type === "slots") {
+          totalSubItems = q.slots.length;
+          q.slots.forEach((sl, i) => {
+            if (ans.filled[i] === sl.answer) correctCount++;
+          });
+        } else if (q.type === "order") {
+          totalSubItems = q.correctOrder.length;
+          q.correctOrder.forEach((step, i) => {
+            if (ans[i] === step) correctCount++;
+          });
+        }
+
+        const earned = (correctCount / totalSubItems) * maxPerQuestion;
+        totalPoints += earned;
+
+        let status = "wrong";
+        if (correctCount === totalSubItems) {
+          status = "correct";
+        } else if (correctCount > 0) {
+          status = "partial";
+        }
+
+        details.push({
+          number: idx + 1,
+          label: q.label,
+          prompt: q.prompt,
+          status,
+          correctCount,
+          totalSubItems
+        });
+      });
+
+      return {
+        score: Math.round(totalPoints),
+        details
+      };
+    }
+
+    function finishActiveQuest() {
+      const result = calculateQuestScore();
+      const score = result.score;
+      gameState.scores[activeQuest.questKey] = score;
+      gameState.questDetails[activeQuest.questKey] = result.details;
+      const stageId = activeQuest.stageId;
+
+      // Tampilkan ringkasan singkat sebelum kembali ke peta
+      document.getElementById("modal-right-info").innerHTML = "";
+      document.getElementById("modal-body").innerHTML = `
+        <div class="h-full flex flex-col items-center justify-center text-center space-y-4 py-4">
+          <div class="w-20 h-20 rounded-full bg-gradient-to-br from-amber-300 to-amber-600 flex items-center justify-center text-slate-950 text-3xl shadow-xl">
+            <i class="fa-solid fa-gem"></i>
+          </div>
+          <h3 class="font-fantasy text-2xl font-bold text-amber-200">${activeQuest.title} Selesai!</h3>
+          <div class="px-8 py-4 rounded-2xl bg-slate-900/90 border-2 border-amber-400/60 shadow-inner">
+            <div class="text-xs uppercase tracking-widest text-slate-400 mb-1">Skor Quest</div>
+            <div class="text-4xl font-extrabold text-amber-300">${score} <span class="text-lg text-slate-400">/ 100</span></div>
+          </div>
+          <p class="text-sm text-slate-300 max-w-md">
+            Hebat, <strong>${gameState.student.nama}</strong>! Kamu telah menaklukkan tantangan ini. Ayo kembali ke peta utama untuk melanjutkan petualangan!
+          </p>
+        </div>
+      `;
+
+      document.getElementById("modal-footer").innerHTML = `
+        <span></span>
+        <button onclick="completeStageAndReturn(${stageId})" class="btn-gold px-6 py-2.5 rounded-xl text-sm flex items-center gap-2">
+          <i class="fa-solid fa-map"></i>
+          <span>Kembali ke Peta Utama</span>
+        </button>
+      `;
+    }
+
+    // =========================================================================
+    // STAGE 8: FINISH, NILAI AKHIR, SPREADSHEET SYNC & TOMBOL ULANGI
+    // =========================================================================
+    function getFinalScore() {
+      const { q1, q2, q3 } = gameState.scores;
+      return Math.round((q1 + q2 + q3) / 3);
+    }
+
+    function renderStage8() {
+      if (!gameState.completedStages.includes(8)) {
+        gameState.completedStages.push(8);
+        renderMap();
+      }
+
+      const finalScore = getFinalScore();
+      const isPerfect = finalScore === 100;
+
+      document.getElementById("modal-badge").textContent = "STAGE 8 · FINISH";
+      document.getElementById("modal-title").textContent = "Hasil Akhir Petualangan";
+      document.getElementById("modal-right-info").innerHTML = `
+        <span class="text-xs font-bold ${isPerfect ? "text-emerald-300" : "text-amber-300"}">
+          <i class="fa-solid fa-crown mr-1"></i>${isPerfect ? "SEMPURNA" : "MISI SELESAI"}
+        </span>
+      `;
+
+      document.getElementById("modal-body").innerHTML = `
+        <div class="min-h-full flex flex-col items-center justify-start text-center space-y-4 py-1">
+          <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-yellow-300 via-amber-400 to-amber-600 flex items-center justify-center text-slate-950 text-2xl sm:text-3xl shadow-2xl ring-4 ring-amber-300/30 shrink-0">
+            <i class="fa-solid fa-crown"></i>
+          </div>
+
+          <div>
+            <h3 class="font-fantasy text-xl sm:text-2xl font-extrabold text-amber-200">
+              Selamat, ${gameState.student.nama}!
+            </h3>
+            <p class="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl mx-auto">
+              ${isPerfect
+                ? "Luar biasa! Kamu berhasil menyelesaikan seluruh misi The Enchanted Informatics Quest dengan nilai sempurna 100!"
+                : "Kamu telah menyelesaikan seluruh misi The Enchanted Informatics Quest! Periksa rangkuman pengerjaan di bawah ini untuk melihat nomor yang perlu diperbaiki."}
+            </p>
+          </div>
+
+          <!-- Kartu Nilai -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full max-w-3xl">
+            <div class="p-2.5 rounded-xl bg-slate-900/80 border border-slate-700">
+              <div class="text-[11px] text-slate-400">Quest 1</div>
+              <div class="text-xl font-extrabold text-sky-300">${gameState.scores.q1}</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-900/80 border border-slate-700">
+              <div class="text-[11px] text-slate-400">Quest 2</div>
+              <div class="text-xl font-extrabold text-indigo-300">${gameState.scores.q2}</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-slate-900/80 border border-slate-700">
+              <div class="text-[11px] text-slate-400">Quest 3</div>
+              <div class="text-xl font-extrabold text-purple-300">${gameState.scores.q3}</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-gradient-to-br from-amber-500/25 to-amber-700/20 border-2 border-amber-400">
+              <div class="text-[11px] text-amber-200 font-bold">NILAI AKHIR</div>
+              <div class="text-2xl font-extrabold text-amber-300">${finalScore}</div>
+            </div>
+          </div>
+
+          <!-- Rangkuman Pengerjaan Siswa Per Nomor -->
+          <div class="w-full max-w-3xl bg-slate-900/85 border border-amber-400/35 rounded-2xl p-4 text-left space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-700/80">
+              <h4 class="font-fantasy text-sm sm:text-base font-bold text-amber-200 flex items-center gap-2">
+                <i class="fa-solid fa-clipboard-check text-amber-400"></i>
+                <span>Rangkuman Hasil Pengerjaan</span>
+              </h4>
+              <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+                <span class="flex items-center gap-1 text-emerald-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>Benar</span>
+                <span class="flex items-center gap-1 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>Sebagian</span>
+                <span class="flex items-center gap-1 text-rose-300"><span class="w-2.5 h-2.5 rounded-full bg-rose-400 inline-block"></span>Salah</span>
+              </div>
+            </div>
+            <div class="space-y-2.5">
+              ${buildQuestReviewHtml()}
+            </div>
+          </div>
+
+          <!-- Status Pengiriman Google Spreadsheet -->
+          <div id="sheet-status-box" class="px-4 py-2.5 rounded-xl bg-slate-900/85 border border-slate-700 text-xs sm:text-sm flex items-center gap-2">
+            <i class="fa-solid fa-spinner fa-spin text-amber-400"></i>
+            <span>Menyimpan hasil ke Google Spreadsheet...</span>
+          </div>
+        </div>
+      `;
+
+      document.getElementById("modal-footer").innerHTML = `
+        <button onclick="closeStage8ToMap()" class="btn-indigo px-4 py-2 rounded-xl text-xs sm:text-sm">
+          <i class="fa-solid fa-map mr-1.5"></i>Lihat Peta Selesai
+        </button>
+        <div class="flex items-center gap-2">
+          ${!isPerfect ? `
+            <button onclick="confirmRetryGame()" class="btn-gold px-5 py-2.5 rounded-xl text-xs sm:text-sm flex items-center gap-2">
+              <i class="fa-solid fa-rotate-right"></i>
+              <span>Ulangi Mengerjakan</span>
+            </button>
+          ` : `
+            <span class="px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-xs sm:text-sm font-bold">
+              <i class="fa-solid fa-award mr-1.5"></i>Nilai Sempurna 100!
+            </span>
+          `}
+        </div>
+      `;
+
+      // Kirim data ke Google Spreadsheet otomatis sekali per sesi
+      if (!gameState.spreadsheetSent) {
+        sendResultsToSpreadsheet(finalScore);
+      } else {
+        updateSheetStatusUI();
+      }
+    }
+
+    function buildQuestReviewHtml() {
+      const questList = [
+        { key: "q1", name: "Quest 1 · Berpikir Komputasional" },
+        { key: "q2", name: "Quest 2 · Literasi Digital" },
+        { key: "q3", name: "Quest 3 · Analisis Data" }
+      ];
+
+      return questList.map((qInfo) => {
+        const items = gameState.questDetails[qInfo.key] || [];
+        const score = gameState.scores[qInfo.key] || 0;
+        const wrongItems = items.filter((it) => it.status === "wrong");
+        const partialItems = items.filter((it) => it.status === "partial");
+        const needsReview = items.filter((it) => it.status !== "correct");
+
+        const badgesHtml = items.map((it) => {
+          if (it.status === "correct") {
+            return `<span title="No. ${it.number}: Benar" class="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400 text-emerald-200 text-xs font-extrabold flex items-center justify-center">${it.number}</span>`;
+          }
+          if (it.status === "partial") {
+            return `<span title="No. ${it.number}: Sebagian Benar (${it.correctCount}/${it.totalSubItems})" class="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-400 text-amber-200 text-xs font-extrabold flex items-center justify-center">${it.number}</span>`;
+          }
+          return `<span title="No. ${it.number}: Salah" class="w-7 h-7 rounded-lg bg-rose-500/25 border border-rose-400 text-rose-200 text-xs font-extrabold flex items-center justify-center">${it.number}</span>`;
+        }).join("");
+
+        let summaryLine = `<span class="text-emerald-300 font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>Semua nomor (1–10) benar sempurna!</span>`;
+        if (needsReview.length > 0) {
+          const parts = [];
+          if (wrongItems.length > 0) {
+            parts.push(`<span class="text-rose-300 font-bold">Salah: No. ${wrongItems.map((w) => w.number).join(", ")}</span>`);
+          }
+          if (partialItems.length > 0) {
+            parts.push(`<span class="text-amber-300 font-bold">Sebagian benar: ${partialItems.map((p) => `No. ${p.number} (${p.correctCount}/${p.totalSubItems})`).join(", ")}</span>`);
+          }
+          summaryLine = parts.join(" &nbsp;•&nbsp; ");
+        }
+
+        const detailListHtml = needsReview.length > 0 ? `
+          <details class="mt-2 text-xs">
+            <summary class="cursor-pointer text-sky-300 hover:text-sky-200 font-semibold select-none">
+              Lihat rincian soal yang belum tepat (${needsReview.length} nomor)
+            </summary>
+            <ul class="mt-1.5 space-y-1.5 pl-2 border-l-2 border-rose-400/50 text-slate-300">
+              ${needsReview.map((nr) => `
+                <li>
+                  <span class="font-bold ${nr.status === "wrong" ? "text-rose-300" : "text-amber-300"}">
+                    No. ${nr.number} (${nr.label}${nr.status === "partial" ? ` · ${nr.correctCount}/${nr.totalSubItems} tepat` : ""}):
+                  </span>
+                  <span>${nr.prompt}</span>
+                </li>
+              `).join("")}
+            </ul>
+          </details>
+        ` : "";
+
+        return `
+          <div class="p-3 rounded-xl bg-slate-950/70 border border-slate-700/80">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <span class="text-xs sm:text-sm font-bold text-slate-100">${qInfo.name}</span>
+              <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full ${score === 100 ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/40" : "bg-amber-500/20 text-amber-300 border border-amber-400/40"}">
+                Skor: ${score} / 100
+              </span>
+            </div>
+            <div class="flex flex-wrap gap-1.5 mb-2">${badgesHtml}</div>
+            <div class="text-xs leading-relaxed">${summaryLine}</div>
+            ${detailListHtml}
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function sendResultsToSpreadsheet(finalScore) {
+      gameState.spreadsheetSent = true;
+
+      if (!GOOGLE_SCRIPT_URL) {
+        gameState.spreadsheetStatus = "demo";
+        updateSheetStatusUI();
+        return;
+      }
+
+      gameState.spreadsheetStatus = "sending";
+      updateSheetStatusUI();
+
+      const payload = {
+        nama: gameState.student.nama,
+        kelas: gameState.student.kelas,
+        keterangan: gameState.student.keterangan,
+        q1: gameState.scores.q1,
+        q2: gameState.scores.q2,
+        q3: gameState.scores.q3,
+        nilaiAkhir: finalScore,
+        status: finalScore === 100 ? "Tuntas Sempurna" : "Selesai"
+      };
+
+      try {
+        await fetch(GOOGLE_SCRIPT_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload)
+        });
+        gameState.spreadsheetStatus = "saved";
+      } catch (err) {
+        gameState.spreadsheetStatus = "error";
+      }
+      updateSheetStatusUI();
+    }
+
+    function updateSheetStatusUI() {
+      const box = document.getElementById("sheet-status-box");
+      if (!box) return;
+      if (gameState.spreadsheetStatus === "saved") {
+        box.className = "px-4 py-2.5 rounded-xl bg-emerald-950/70 border border-emerald-400/50 text-emerald-200 text-xs sm:text-sm flex items-center gap-2";
+        box.innerHTML = `<i class="fa-solid fa-cloud-arrow-up text-emerald-400"></i><span>Hasil berhasil dikirim dan tersimpan di Google Spreadsheet!</span>`;
+      } else if (gameState.spreadsheetStatus === "demo") {
+        box.className = "px-4 py-2.5 rounded-xl bg-amber-950/60 border border-amber-400/50 text-amber-200 text-xs sm:text-sm flex items-center gap-2";
+        box.innerHTML = `<i class="fa-solid fa-circle-info text-amber-400"></i><span>URL Google Spreadsheet belum diisi di <code>GOOGLE_SCRIPT_URL</code> (Mode Pratinjau).</span>`;
+      } else if (gameState.spreadsheetStatus === "error") {
+        box.className = "px-4 py-2.5 rounded-xl bg-rose-950/70 border border-rose-400/50 text-rose-200 text-xs sm:text-sm flex items-center gap-2";
+        box.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-rose-400"></i><span>Gagal mengirim ke Spreadsheet.</span> <button onclick="retrySendSheet()" class="underline font-bold ml-1">Coba lagi</button>`;
+      }
+    }
+
+    function retrySendSheet() {
+      gameState.spreadsheetSent = false;
+      sendResultsToSpreadsheet(getFinalScore());
+    }
+
+    function closeStage8ToMap() {
+      playTransitionSound();
+      document.getElementById("stage-overlay").classList.remove("show");
+      renderMap();
+    }
+
+    function confirmRetryGame() {
+      openConfirm(
+        "Ulangi Mengerjakan?",
+        "Seluruh progres stage dan skor akan direset agar kamu bisa mengerjakan ulang dari Stage 1 untuk meraih nilai 100. Lanjutkan?",
+        () => {
+          const prevStudent = { ...gameState.student };
+          gameState = createInitialState();
+          gameState.student = prevStudent; // Memudahkan siswa tanpa mengetik ulang identitas dari nol
+          playTransitionSound();
+          document.getElementById("stage-overlay").classList.remove("show");
+          renderMap();
+          showToast("Misi direset! Silakan mulai kembali dari Stage 1.", "info");
+        }
+      );
+    }
+
+    // =========================================================================
+    // INISIALISASI GAME SAAT HALAMAN SELESAI DIMUAT
+    // =========================================================================
+    window.onload = function () {
+      renderMap();
+    };
+  </script>
+</body>
+</html>
